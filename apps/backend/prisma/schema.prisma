@@ -1,0 +1,72 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id            String            @id @default(cuid())
+  name          String
+  walletAddress String            @unique
+  signerAddress String
+  signatureType Int               @default(0)
+  encryptedKey  String
+  isActive      Boolean           @default(true)
+  createdAt     DateTime          @default(now())
+
+  positions  Position[]
+  trades     Trade[]
+  strategies AccountStrategy[]
+}
+
+model AccountStrategy {
+  id         String  @id @default(cuid())
+  accountId  String
+  strategyId String
+  isEnabled  Boolean @default(false)
+  config     Json
+  account    Account @relation(fields: [accountId], references: [id])
+}
+
+model Position {
+  id         String    @id @default(cuid())
+  accountId  String
+  marketId   String
+  tokenId    String
+  side       String
+  entryPrice Decimal
+  size       Decimal
+  status     String
+  pnl        Decimal?
+  openedAt   DateTime  @default(now())
+  closedAt   DateTime?
+  account    Account   @relation(fields: [accountId], references: [id])
+}
+
+model Trade {
+  id         String   @id @default(cuid())
+  accountId  String
+  positionId String
+  orderId    String
+  strategyId String
+  signal     Json
+  entryPrice Decimal
+  size       Decimal
+  fee        Decimal
+  status     String
+  executedAt DateTime @default(now())
+  account    Account  @relation(fields: [accountId], references: [id])
+}
+
+model BotLog {
+  id        String   @id @default(cuid())
+  accountId String?
+  level     String
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+

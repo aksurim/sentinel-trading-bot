@@ -1,0 +1,27 @@
+/tmp
+/out-tsc
+
+# Segredos locais
+.env
+.env.*
+!.env.example
+
+/node_modules
+**/node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+/.pnp
+.pnp.js
+
+# Artefatos de build
+/dist
+**/dist
+/.next
+**/.next
+
+.vscode/*
+.idea/
+.DS_Store
+package-lock.json
+tmp-backend-*.log

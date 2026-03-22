@@ -1,0 +1,42 @@
+export default () => ({
+  app: {
+    port: Number(process.env.BACKEND_PORT ?? 4000),
+    url: process.env.BACKEND_URL,
+  },
+  auth: {
+    jwtSecret: process.env.JWT_SECRET,
+    dashboardUsername: process.env.DASHBOARD_USERNAME,
+    dashboardPassword: process.env.DASHBOARD_PASSWORD,
+  },
+  database: {
+    url: process.env.DATABASE_URL,
+  },
+  redis: {
+    url: process.env.REDIS_URL,
+  },
+  polymarket: {
+    clobHost: process.env.CLOB_HOST,
+    gammaApi: process.env.GAMMA_API,
+    dataApi: process.env.DATA_API,
+    relayerUrl: process.env.RELAYER_URL,
+    wsUrl: process.env.WS_URL,
+    polygonChainId: Number(process.env.POLYGON_CHAIN_ID ?? 137),
+  },
+  contracts: {
+    usdc: process.env.USDC_CONTRACT,
+    ctf: process.env.CTF_CONTRACT,
+    ctfExchange: process.env.CTF_EXCHANGE,
+    negRiskExchange: process.env.NEG_RISK_EXCHANGE,
+  },
+  binance: {
+    wsUrl: process.env.BINANCE_WS_URL,
+  },
+  risk: {
+    maxPositionUsdc: Number(process.env.MAX_POSITION_USDC ?? 50),
+    maxDailyLossUsdc: Number(process.env.MAX_DAILY_LOSS_USDC ?? 200),
+    maxOpenPositions: Number(process.env.MAX_OPEN_POSITIONS ?? 10),
+    btc5minMinConfidence: Number(process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
+    arbMinProfitPct: Number(process.env.ARB_MIN_PROFIT_PCT ?? 0.03),
+  },
+});
+

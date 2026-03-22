@@ -1,0 +1,548 @@
+# CHECK_LIST — Sentinel Trading Bot
+## Guia Passo a Passo para o Agente IA
+
+> **Regra de ouro:** Cada item deve ser marcado como ✅ ANTES de avançar para o próximo.
+> Se um item falhar, corrija-o antes de continuar. Nunca pule itens.
+> Em caso de dúvida, consulte o BLUEPRINT.md.
+
+---
+
+## FASE 1 — FUNDAÇÃO DO PROJETO
+
+### 1.1 — Monorepo Setup
+- [x] Definir pasta atual como raiz do monorepo (`D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot`) — sem criar subpasta `sentinel/`
+- [x] Inicializar `package.json` raiz com `"private": true` e workspaces
+- [x] Criar `pnpm-workspace.yaml` com `packages: ["apps/*", "packages/*"]`
+- [x] Criar `tsconfig.base.json` raiz com strict mode e paths
+- [x] Criar `.gitignore` (incluir `.env`, `node_modules`, `dist`, `.next`)
+- [x] Criar `.env.example` com TODAS as variáveis do BLUEPRINT seção 3
+- [x] **Verificar:** `pnpm install` na raiz roda sem erros
+
+### 1.2 — Package Shared
+- [x] Criar `packages/shared/package.json`
+- [x] Criar `packages/shared/src/types/signal.types.ts` (copiar do BLUEPRINT seção 6)
+- [x] Criar `packages/shared/src/types/order.types.ts`
+- [x] Criar `packages/shared/src/types/account.types.ts`
+- [x] Criar `packages/shared/src/types/market.types.ts`
+- [x] Criar `packages/shared/src/index.ts` exportando todos os tipos
+- [x] **Verificar:** `pnpm --filter shared build` roda sem erros de TypeScript
+
+### 1.3 — Docker Compose
+- [x] Criar `docker-compose.yml` com postgres:16-alpine e redis:7-alpine
+- [x] Criar `docker-compose.dev.yml` para desenvolvimento local
+- [x] **Verificar:** `docker compose up -d postgres redis` sobe os dois serviços
+- [x] **Verificar:** consegue conectar no postgres com as credenciais do `.env`
+
+### 1.4 — Backend NestJS Scaffolding
+- [x] Criar `apps/backend/` com `nest new . --skip-git --package-manager pnpm`
+- [x] Instalar dependências: `@nestjs/config`, `joi`, `@nestjs/jwt`, `@nestjs/passport`, `passport-jwt`
+- [x] Instalar dependências: `@polymarket/clob-client`, `ethers@5`, `ws`, `socket.io`
+- [x] Instalar dependências: `ioredis`, `class-validator`, `class-transformer`
+- [x] Criar `src/config/configuration.ts` com loader de env vars
+- [x] Criar `src/config/validation.schema.ts` com Joi schema (todas as vars obrigatórias)
+- [x] Atualizar `AppModule` para usar `ConfigModule.forRoot` com o schema de validação
+- [x] **Verificar:** `pnpm --filter backend start:dev` sobe na porta 4000 sem erros
+- [x] **Verificar:** se uma variável obrigatória faltar no `.env`, o app recusa iniciar com mensagem clara
+
+### 1.5 — Prisma Schema e Migrations
+- [x] Instalar `prisma` e `@prisma/client`
+- [x] Criar `prisma/schema.prisma` com os modelos do BLUEPRINT seção 5:
+  - [x] Model `Account`
+  - [x] Model `AccountStrategy`
+  - [x] Model `Position`
+  - [x] Model `Trade`
+  - [x] Model `BotLog`
+- [x] Rodar `npx prisma migrate dev --name init`
+- [x] Criar `src/database/prisma.service.ts`
+- [x] Criar `src/database/database.module.ts` exportando PrismaService
+- [x] **Verificar:** `npx prisma studio` abre e mostra as tabelas criadas
+
+### 1.6 — Frontend Next.js Scaffolding
+- [x] Criar `apps/frontend/` com `create-next-app` (App Router, TypeScript, Tailwind)
+- [x] Instalar `next-auth`, `axios`, `socket.io-client`, `zustand`, `@tanstack/react-query`
+- [x] Instalar `recharts`, `lightweight-charts`
+- [x] Configurar Shadcn/ui: `npx shadcn-ui@latest init`
+- [x] Adicionar componentes Shadcn: button, card, badge, dialog, form, input, label, switch, table, tabs, toast
+- [x] Instalar Google Fonts: IBM Plex Mono + JetBrains Mono em `layout.tsx`
+- [x] Criar `src/styles/globals.css` com variáveis CSS do tema (BLUEPRINT seção 8)
+- [x] **Verificar:** `pnpm --filter frontend dev` abre na porta 3000 sem erros
+
+---
+
+## FASE 2 — AUTENTICAÇÃO
+
+### 2.1 — Backend Auth
+- [x] Criar `src/auth/auth.module.ts`
+- [x] Criar `src/auth/auth.service.ts` com método `validateUser(username, password)`
+- [x] Criar `src/auth/jwt.strategy.ts` com validação do token
+- [x] Criar `src/auth/auth.controller.ts` com endpoint `POST /auth/login`
+- [x] Retornar JWT válido com `{ access_token: "..." }` no login correto
+- [x] Retornar 401 em credenciais erradas
+- [x] Criar `src/auth/jwt-auth.guard.ts` para proteger rotas
+- [x] **Verificar:** `POST /auth/login` com credenciais corretas retorna JWT
+- [x] **Verificar:** `POST /auth/login` com senha errada retorna 401
+
+### 2.2 — Frontend NextAuth
+- [x] Criar `src/app/api/auth/[...nextauth]/route.ts` com provider Credentials
+- [x] Configurar para validar contra o backend `POST /auth/login`
+- [x] Criar `src/app/login/page.tsx` com formulário (usuário + senha)
+- [x] Aplicar tema futurista na página de login (fundo escuro, logo SENTINEL, glow)
+- [x] Redirecionar para `/dashboard` após login bem-sucedido
+- [x] **Verificar:** login com credenciais corretas redireciona para dashboard
+- [x] **Verificar:** acesso direto à `/dashboard` sem sessão redireciona para `/login`
+
+### 2.3 — Middleware de Proteção
+- [x] Criar `middleware.ts` na raiz do frontend
+- [x] Proteger todas as rotas `/dashboard/:path*`
+- [x] **Verificar:** token expirado redireciona para login automaticamente
+
+### 2.4 — Repositório GitHub + Versionamento
+- [x] Definir nome do repositório GitHub (sugestões):
+  - [x] `sentinel-trading-bot` (recomendado)
+  - [ ] `sentinel-polymarket-bot`
+  - [ ] `sentinel-btc5m-trader`
+- [x] Definir descrição curta (<= 135 caracteres):
+  - [x] `Bot de trading para Polymarket focado em BTC 5min, com gestao de risco, multi-conta e dashboard em tempo real.`
+- [ ] Criar repositório no GitHub com nome + descrição escolhidos
+- [ ] Configurar remote `origin` local para o repositório criado
+- [ ] Salvar alterações relevantes da fase atual (`git add`)
+- [ ] Criar commit da fase com mensagem clara em PT-BR
+- [ ] Fazer push para branch principal no GitHub
+- [ ] **Verificar:** repositório remoto contém os commits esperados da fase
+
+---
+
+## BLOCO RECORRENTE — FECHAMENTO IMPORTANTE (REPETIR AO FINAL DE CADA FASE PRINCIPAL)
+
+- [ ] Salvar alterações finais da fase no workspace
+- [ ] Revisar arquivos alterados (`git status` + diff)
+- [ ] Criar commit em PT-BR com escopo da fase concluída
+- [ ] Fazer push para o GitHub
+- [ ] Confirmar no remoto que o push foi aplicado
+
+## FASE 3 — CONTAS POLYMARKET
+
+### 3.1 — AccountsModule Backend
+- [ ] Criar `src/accounts/accounts.module.ts`
+- [ ] Criar `src/accounts/accounts.service.ts` com métodos:
+  - [ ] `create(dto)` — encripta private key com AES-256, salva no banco
+  - [ ] `findAll()` — lista contas sem expor private keys
+  - [ ] `findOne(id)` — retorna conta sem private key
+  - [ ] `getDecryptedKey(id)` — método privado, apenas para uso interno
+  - [ ] `toggleActive(id)` — ativa/desativa conta
+- [ ] Criar `src/accounts/accounts.controller.ts` com CRUD (protegido por JwtAuthGuard)
+- [ ] Criar DTOs com validação class-validator
+- [ ] **Verificar:** criar conta via POST /accounts funciona (key encriptada no banco)
+- [ ] **Verificar:** GET /accounts NÃO retorna private keys
+
+### 3.2 — ClobService
+- [ ] Criar `src/polymarket/clob.service.ts`
+- [ ] Método `initClient(accountId)` → inicializa `ClobClient` para a conta
+- [ ] Método `deriveCredentials(accountId)` → chama `createOrDeriveApiKey()`
+- [ ] Método `getOrderBook(tokenId)` → retorna bids + asks
+- [ ] Método `getMidpoint(tokenId)` → retorna preço médio
+- [ ] Método `getSpread(tokenId)` → retorna spread
+- [ ] Método `getTickSize(tokenId)` → retorna tick size
+- [ ] Método `getFeeRate(tokenId)` → retorna fee rate (SEMPRE buscar dinamicamente)
+- [ ] Método `placeOrder(accountId, orderParams)` → cria e envia ordem
+- [ ] Método `cancelOrder(accountId, orderId)` → cancela ordem
+- [ ] Método `getOpenOrders(accountId)` → lista ordens abertas
+- [ ] **Verificar:** `getMidpoint` de um token BTC válido retorna número entre 0 e 1
+- [ ] **Verificar:** `getOrderBook` retorna array de bids e asks
+
+### 3.3 — Derivação de Credenciais
+- [ ] No `ClobService.initClient`, verificar se a conta já tem `apiKey` no banco
+- [ ] Se não tem: chamar `deriveCredentials`, salvar `apiKey`, `secret`, `passphrase` encriptados
+- [ ] Se tem: usar as credenciais existentes
+- [ ] **Verificar:** segunda chamada ao `initClient` usa credenciais do banco (não deriva novamente)
+
+### 3.4 — Frontend Accounts Page
+- [ ] Criar `src/app/dashboard/accounts/page.tsx`
+- [ ] Listar contas com card: nome, endereço truncado, saldo, estratégias ativas, toggle ON/OFF
+- [ ] Modal "Adicionar Conta" com campos: nome, private key (input type=password), tipo de assinatura
+- [ ] Ao salvar, private key é enviada UMA VEZ ao backend e não fica armazenada no estado do frontend
+- [ ] **Verificar:** conta aparece na lista após criar
+- [ ] **Verificar:** toggle de ativo/inativo funciona
+
+---
+
+## FASE 4 — WEBSOCKET E DADOS AO VIVO
+
+### 4.1 — PolymarketWsService
+- [ ] Criar `src/polymarket/websocket.service.ts`
+- [ ] Conectar em `wss://ws-subscriptions-clob.polymarket.com/ws/market`
+- [ ] Enviar mensagem de subscrição após conexão (BLUEPRINT seção 10)
+- [ ] Enviar `PING` a cada 10 segundos, aguardar `PONG`
+- [ ] Handler para cada tipo de evento:
+  - [ ] `book` → atualiza cache local do orderbook
+  - [ ] `price_change` → atualiza preços incrementalmente
+  - [ ] `last_trade_price` → registra último trade
+  - [ ] `market_resolved` → emite evento para estratégias
+  - [ ] `best_bid_ask` → atualiza best bid/ask (requer `custom_feature_enabled: true`)
+- [ ] Reconexão automática com backoff exponencial (1s, 2s, 4s, 8s, max 30s)
+- [ ] **Verificar:** evento `price_change` é recebido dentro de 5 segundos após conectar
+
+### 4.2 — BinanceWsService
+- [ ] Criar `src/polymarket/binance-ws.service.ts`
+- [ ] Conectar em `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker`
+- [ ] Parsear campo `c` (currentPrice) do evento como número
+- [ ] Armazenar último preço no Redis com TTL de 30 segundos: `btc:price:live`
+- [ ] Emitir evento interno `btc:price:update` para as estratégias consumirem
+- [ ] Reconexão automática igual ao PolymarketWsService
+- [ ] **Verificar:** preço BTC é armazenado no Redis e atualiza a cada segundo
+
+### 4.3 — HeartbeatService (CRÍTICO)
+- [ ] Criar `src/executor/heartbeat.service.ts`
+- [ ] Para cada conta ativa: loop independente com `setInterval` de 5 segundos
+- [ ] Manter o `heartbeat_id` por conta em memória
+- [ ] Em caso de erro 400 com heartbeat_id errado: usar o ID correto da resposta
+- [ ] Logar heartbeat como `BotLog` com level `INFO`
+- [ ] Ao desativar uma conta: parar o loop correspondente
+- [ ] **Verificar:** ordens GTC abertas NÃO são canceladas após 15 segundos de bot rodando
+
+### 4.4 — DashboardGateway (Socket.io)
+- [ ] Instalar `@nestjs/websockets` e `@nestjs/platform-socket.io`
+- [ ] Criar `src/dashboard/dashboard.gateway.ts` com `@WebSocketGateway()`
+- [ ] Validar token JWT no `handleConnection`
+- [ ] Emitir eventos para o cliente:
+  - [ ] `btc:price` — preço BTC ao vivo (a cada tick do Binance WS)
+  - [ ] `signal:new` — novo sinal gerado por uma estratégia
+  - [ ] `signal:executed` — sinal executado com resultado
+  - [ ] `position:update` — posição aberta com PnL atualizado
+  - [ ] `bot:log` — nova linha de log
+  - [ ] `heartbeat:status` — status do heartbeat por conta
+- [ ] Namespace por accountId para isolar dados de contas diferentes
+- [ ] **Verificar:** frontend recebe evento `btc:price` em tempo real
+
+### 4.5 — Frontend Socket Hook
+- [ ] Criar `src/lib/socket.ts` com singleton Socket.io client
+- [ ] Criar `src/hooks/useSocket.ts` com auto-connect/disconnect por lifecycle
+- [ ] Criar `src/store/botStore.ts` com Zustand: `btcPrice`, `botStatus`, `recentLogs`
+- [ ] Criar `src/store/signalStore.ts` com Zustand: `recentSignals` (últimos 50)
+- [ ] **Verificar:** preço BTC aparece no frontend e atualiza visualmente
+
+---
+
+## FASE 5 — ESTRATÉGIA BTC 5MIN
+
+### 5.1 — Btc5minAnalyzer
+- [ ] Criar `src/strategies/btc5min/btc5min.analyzer.ts`
+- [ ] Implementar Sinal 1 — Lag Arbitrage:
+  - [ ] Buscar preço referência do contrato Polymarket (campo `reference_price` ou midpoint na abertura)
+  - [ ] Buscar preço atual do Binance (do Redis `btc:price:live`)
+  - [ ] Calcular delta percentual
+  - [ ] Retornar direção e força do sinal (0.0 a 1.0)
+- [ ] Implementar Sinal 2 — Momentum Técnico:
+  - [ ] Buscar candles de 1min BTC via REST Binance: `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=10`
+  - [ ] Calcular RSI(7) simples
+  - [ ] Calcular EMA(3) e EMA(8)
+  - [ ] Calcular volume relativo
+  - [ ] Combinar em score direcional
+- [ ] Implementar Sinal 3 — Orderbook Imbalance:
+  - [ ] Buscar book do token YES do mercado ativo
+  - [ ] Calcular imbalance bid/ask nos top 5 níveis
+  - [ ] Retornar direção com peso
+- [ ] Implementar Sinal 4 — Tempo Restante:
+  - [ ] Calcular segundos restantes do contrato
+  - [ ] Aplicar multiplicador conforme regra do BLUEPRINT
+- [ ] Método `analyze(marketId)` → combina 4 sinais com pesos e retorna:
+  ```typescript
+  { direction: 'UP' | 'DOWN' | 'SKIP', confidence: number, signals: {...} }
+  ```
+- [ ] **Verificar:** `analyze()` retorna objeto válido com confiança entre 0 e 1
+- [ ] **Verificar:** quando BTC subiu 0.3% nos últimos 2 candles, sinal retorna `UP`
+
+### 5.2 — Btc5minStrategy
+- [ ] Criar `src/strategies/btc5min/btc5min.strategy.ts`
+- [ ] Estender `BaseStrategy`
+- [ ] Método `findActiveBtc5minMarkets()`:
+  - [ ] GET `https://gamma-api.polymarket.com/events?active=true&closed=false`
+  - [ ] Filtrar eventos com tag crypto e slug contendo "bitcoin" e "5" ou "5-min"
+  - [ ] Retornar lista de `{ marketId, yesTokenId, noTokenId, endsAt }`
+- [ ] Loop principal (executar a cada 15 segundos):
+  - [ ] Buscar mercados ativos BTC 5min
+  - [ ] Para cada mercado: chamar `analyzer.analyze(marketId)`
+  - [ ] Se `confidence >= MIN_CONFIDENCE (0.65)`:
+    - [ ] Verificar se já tem posição aberta neste mercado (evitar duplicata)
+    - [ ] Criar `TradingSignal` e publicar no `SignalBus`
+  - [ ] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
+- [ ] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
+- [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
+
+### 5.3 — SignalBus
+- [ ] Criar `src/strategies/signal-bus.service.ts`
+- [ ] Injetar `ioredis` client
+- [ ] Método `publish(signal: TradingSignal)`: publica no canal Redis `signals:{accountId}`
+- [ ] Método `subscribe(accountId, handler)`: escuta o canal e chama handler
+- [ ] Método `publishToAll(signal)`: para estratégias que rodam em todas as contas
+- [ ] **Verificar:** sinal publicado é recebido pelo handler dentro de 100ms
+
+### 5.4 — RiskService
+- [ ] Criar `src/executor/risk.service.ts`
+- [ ] Método `validate(signal: TradingSignal): Promise<{ approved: boolean, reason?: string }>`
+- [ ] Validação 1: `signal.expiresAt > Date.now()`
+- [ ] Validação 2: daily loss da conta < `MAX_DAILY_LOSS_USDC`
+- [ ] Validação 3: posições abertas da conta < `MAX_OPEN_POSITIONS`
+- [ ] Validação 4: `signal.suggestedSize <= MAX_POSITION_USDC`
+- [ ] Validação 5: mercado ainda ativo (não resolvido)
+- [ ] Validação 6: sem posição duplicada (mesmo accountId + marketId + side nas últimas 2 min)
+- [ ] Registrar rejeições em `BotLog` com motivo
+- [ ] **Verificar:** sinal com daily loss excedido é rejeitado com mensagem clara
+
+### 5.5 — ExecutorService
+- [ ] Criar `src/executor/executor.service.ts`
+- [ ] Subscrever no SignalBus para todas as contas ativas
+- [ ] Para cada sinal recebido:
+  - [ ] Chamar `riskService.validate(signal)`
+  - [ ] Se rejeitado: registrar log e emitir `signal:rejected` no Socket.io
+  - [ ] Se aprovado:
+    - [ ] Buscar `feeRateBps` dinamicamente via `GET /fee-rate?token_id={tokenId}`
+    - [ ] Criar ordem usando SDK: `client.createAndPostMarketOrder({...}, OrderType.FOK)`
+    - [ ] Se ordem `status: matched` ou `status: live`: registrar `Trade` no banco
+    - [ ] Criar `Position` no banco com status OPEN
+    - [ ] Emitir `signal:executed` no Socket.io
+    - [ ] Se erro `FOK_ORDER_NOT_FILLED_ERROR`: registrar como `CANCELLED`, não é falha do bot
+- [ ] **Verificar:** ordem FOK executada aparece como Trade no banco
+- [ ] **Verificar:** erro de liquidez insuficiente é tratado sem crash
+
+### 5.6 — Dry Run Mode
+- [ ] Adicionar variável de ambiente `DRY_RUN=true` no `.env`
+- [ ] No ExecutorService: se `DRY_RUN=true`, logar "DRY RUN: would execute order" mas não chamar API
+- [ ] No DashboardGateway: emitir sinal como `signal:dry_run` para o frontend mostrar diferente
+- [ ] **Verificar:** com `DRY_RUN=true`, sinais aparecem na dashboard sem criar ordens reais
+
+---
+
+## FASE 6 — DASHBOARD COMPLETO
+
+### 6.1 — Layout e Tema
+- [ ] Criar `src/components/layout/Sidebar.tsx` com navegação (ícones + labels)
+- [ ] Criar `src/components/layout/TopBar.tsx`:
+  - [ ] Logo "SENTINEL" com efeito glow verde
+  - [ ] Indicador de conexão Polymarket (dot verde pulsante ou vermelho)
+  - [ ] Seletor de conta (dropdown)
+  - [ ] Relógio UTC
+  - [ ] Botão de logout
+- [ ] Criar `src/components/layout/StatusBar.tsx` com 4 métricas ao vivo
+- [ ] Aplicar tema dark futurista com as variáveis CSS do BLUEPRINT
+- [ ] **Verificar:** layout aparece corretamente sem overflow
+
+### 6.2 — BtcPriceChart
+- [ ] Instalar `lightweight-charts` (TradingView)
+- [ ] Criar `src/components/charts/BtcPriceChart.tsx`
+- [ ] Mostrar linha do preço BTC ao vivo (últimos 30 minutos, candles de 1min)
+- [ ] Linha horizontal tracejada = preço de referência do contrato ativo
+- [ ] Área colorida: verde se BTC > referência, vermelho se <
+- [ ] Atualizar em tempo real via Socket.io
+- [ ] **Verificar:** gráfico renderiza e atualiza sem rerender completo
+
+### 6.3 — ActivePositions
+- [ ] Criar `src/components/dashboard/ActivePositions.tsx`
+- [ ] Lista de posições abertas com: mercado, lado (YES/NO badge), entrada, tamanho, PnL atual
+- [ ] PnL em verde se positivo, vermelho se negativo, atualiza via Socket.io
+- [ ] Badge de status: OPEN (ciano), RESOLVING (amber)
+- [ ] Linha animada de progresso até resolução do mercado
+
+### 6.4 — SignalFeed
+- [ ] Criar `src/components/dashboard/SignalFeed.tsx`
+- [ ] Lista vertical dos últimos 20 sinais (scroll)
+- [ ] Por sinal: ícone de direção (▲/▼), estratégia, confiança (barra), status
+- [ ] Cores: executado=verde, rejeitado=vermelho, dry_run=amber, expirado=cinza
+- [ ] Novos sinais entram no topo com animação de slide
+
+### 6.5 — LogTerminal
+- [ ] Criar `src/components/terminal/LogTerminal.tsx`
+- [ ] Terminal de fundo preto com fonte JetBrains Mono
+- [ ] Scroll automático para o final quando novo log chega
+- [ ] Syntax highlight: INFO=ciano, WARN=amber, ERROR=vermelho, TRADE=verde brilhante
+- [ ] Filtro de nível (botões: ALL | TRADE | ERROR)
+- [ ] Botão "Clear" e "Pause scroll"
+
+### 6.6 — Páginas Restantes
+- [ ] `/dashboard/strategies`: configuração por conta, parâmetros editáveis, toggle por estratégia
+- [ ] `/dashboard/positions`: tabela com filtros, histórico de trades
+- [ ] `/dashboard/signals`: histórico completo de sinais com métricas
+- [ ] `/dashboard/settings`: configurações globais, limites de risco
+
+---
+
+## FASE 7 — ESTRATÉGIAS ADICIONAIS
+
+### 7.1 — YES/NO Arbitrage
+- [ ] Criar `src/strategies/yes-no-arb/arb.strategy.ts`
+- [ ] Escanear mercados com `feesEnabled: false` (sem fee = mais arb disponível)
+- [ ] Para cada mercado: buscar best_ask do YES e best_ask do NO
+- [ ] Se `ask_yes + ask_no < 0.97` (margem > 3%): gerar sinal
+- [ ] Sinal inclui: marketId, yesTokenId, noTokenId, tamanho calculado
+- [ ] ExecutorService: ao receber sinal de arb, enviar DOIS pedidos simultâneos (Promise.all)
+- [ ] Monitorar se ambos foram preenchidos; se só um, cancelar imediatamente
+
+### 7.2 — Market Maker
+- [ ] Criar `src/strategies/market-maker/mm.strategy.ts`
+- [ ] Para mercados com spread > 0.04 (4 centavos): colocar orders GTC em ambos lados
+- [ ] Gerenciar livro de ordens próprio: cancelar e recolocar quando mercado se move
+- [ ] Aproveitar Maker Rebates Program em mercados crypto
+
+### 7.3 — News Sentiment
+- [ ] Criar `src/strategies/news-sentiment/news.strategy.ts`
+- [ ] Integrar com NewsAPI ou RSS feeds de notícias de crypto
+- [ ] Analisar sentimento via API Claude ou OpenAI (configurável)
+- [ ] Gerar sinais para mercados cujo slug seja relacionado ao evento da notícia
+
+---
+
+## FASE 8 — HARDENING
+
+### 8.1 — Tratamento de Erros
+- [ ] Backend: `AllExceptionsFilter` global no NestJS
+- [ ] Backend: retry com backoff exponencial para chamadas de API Polymarket (3 tentativas)
+- [ ] Backend: erro 425 (matching engine restart) → esperar 2 segundos e tentar novamente
+- [ ] Backend: erro 503 (trading disabled) → pausar executor e alertar dashboard
+- [ ] Frontend: `ErrorBoundary` em cada seção da dashboard
+- [ ] Frontend: toast de erro para falhas de rede
+
+### 8.2 — Reconexão WebSocket
+- [ ] PolymarketWsService: backoff exponencial (1, 2, 4, 8, 16, 30s max)
+- [ ] BinanceWsService: mesma lógica
+- [ ] DashboardGateway: indicar status de reconexão no evento `bot:connection_status`
+- [ ] Frontend: mostrar banner "Reconnecting..." quando WS cair
+
+### 8.3 — Rate Limiting
+- [ ] Backend: `@nestjs/throttler` nas rotas REST (100 req/min por IP)
+- [ ] ClobService: respeitar limites da Polymarket (BLUEPRINT seção 9)
+- [ ] Implementar queue interna para ordens em sequência rápida
+
+### 8.4 — Testes Essenciais
+- [ ] Teste: `RiskService.validate()` com todos os cenários de rejeição
+- [ ] Teste: `Btc5minAnalyzer.analyze()` com dados mockados
+- [ ] Teste: `SignalBus.publish()` e `subscribe()` end-to-end com Redis real
+- [ ] Teste: `AccountsService.create()` verifica que key encriptada ≠ key original
+- [ ] Teste E2E: fluxo completo login → criar conta → listar mercados
+
+### 8.5 — README e Documentação
+- [ ] README.md com: descrição, requisitos, instalação, configuração, como rodar
+- [ ] Seção "Primeira Execução": passo a passo para novo usuário
+- [ ] Seção "Adicionando Estratégias": como criar uma nova estratégia
+
+---
+
+## CHECKLIST FINAL ANTES DE LIGAR COM CAPITAL REAL
+
+- [ ] DRY_RUN=false está configurado intencionalmente
+- [ ] MAX_POSITION_USDC está em valor aceitável (começar com $10–$20)
+- [ ] MAX_DAILY_LOSS_USDC está configurado
+- [ ] Heartbeat está funcionando (verificar log)
+- [ ] WebSocket Polymarket está conectado (verificar dashboard)
+- [ ] WebSocket Binance está conectado (verificar preço BTC ao vivo)
+- [ ] Pelo menos 1 conta com credenciais derivadas com sucesso
+- [ ] Aprovações USDC.e no contrato Exchange feitas (via Polymarket.com na primeira vez)
+- [ ] Saldo USDC.e na wallet é suficiente para as operações
+- [ ] Logs do backend visíveis no LogTerminal da dashboard
+- [ ] Todos os testes da Fase 8.4 passando
+
+---
+
+## NOTAS PARA O AGENTE IA
+
+### O que NUNCA fazer
+- Nunca usar `process.env` diretamente — sempre `configService.get()`
+- Nunca logar private keys, API secrets ou passphrases
+- Nunca enviar private key para o frontend
+- Nunca usar `any` em TypeScript
+- Nunca committar o arquivo `.env`
+- Nunca pular a validação do RiskService antes de executar uma ordem
+- Nunca colocar lógica de trading no frontend (apenas visualização)
+
+### Ordem de Prioridade em Conflitos
+1. Segurança (proteção de chaves) > tudo
+2. Integridade dos dados (não perder trades no banco) > velocidade
+3. Robustez (reconexão, retry) > features novas
+4. BLUEPRINT.md > qualquer suposição do agente
+
+### Dúvidas Comuns
+
+**Q: Qual SDK usar para interagir com a Polymarket?**
+A: `@polymarket/clob-client` + `ethers@5.8.0`. Versão exata do ethers importa.
+
+**Q: Como saber o tokenId YES e NO de um mercado BTC 5min?**
+A: Buscar via Gamma API `GET /events?active=true&closed=false`, filtrar por slug relacionado a bitcoin/5min. Cada mercado tem `tokens: [{token_id, outcome: "Yes"}, {token_id, outcome: "No"}]`.
+
+**Q: O nonce das ordens precisa ser sequencial?**
+A: Não. O `nonce` no objeto de ordem pode ser `"0"`. O `salt` (número aleatório) garante unicidade. O nonce sequencial é apenas para criar API keys via L1.
+
+**Q: Quando usar FOK vs GTC?**
+A: FOK para todas as ordens de trading ativo (BTC 5min, arb). GTC apenas para market making (ordens que ficam esperando no book).
+
+**Q: Como calcular makerAmount e takerAmount?**
+A: Em USDC com 6 decimais. $50 USDC = `"50000000"`. O SDK calcula automaticamente se você usar `createAndPostMarketOrder`.
+
+---
+
+*CHECK_LIST versão 1.0 — Sentinel Trading Bot*
+*Gerado em: 2026-03-21*
+
+---
+
+## FASE 9 — DEPLOY NO RAILWAY
+
+### 9.1 — Preparação do Repositório
+- [ ] Criar repositório no GitHub chamado `sentinel`
+- [ ] Fazer push de todo o código para a branch `main`
+- [ ] Confirmar que `.env` está no `.gitignore` (nunca commitar)
+- [ ] Confirmar que `.env.example` está no repositório (sem valores reais)
+
+### 9.2 — Adaptações de Código para Railway
+- [ ] `apps/backend/src/main.ts`: usar `process.env.PORT || 4000` para a porta
+- [ ] `apps/backend/nixpacks.toml`: criar com build e start commands
+- [ ] `apps/frontend/nixpacks.toml`: criar com build e start commands
+- [ ] `apps/frontend/next.config.ts`: garantir que `output: 'standalone'` está configurado
+- [ ] **Verificar:** `pnpm build` em ambos os apps roda sem erros antes de subir
+
+### 9.3 — Criação do Projeto no Railway
+- [ ] Criar conta em railway.app (login com GitHub)
+- [ ] Criar novo projeto: "New Project" → "Deploy from GitHub repo"
+- [ ] Selecionar repositório `sentinel`
+- [ ] Railway detecta monorepo automaticamente — configurar root directory para `apps/backend`
+
+### 9.4 — Serviços de Infraestrutura
+- [ ] Adicionar PostgreSQL: "New Service" → "Database" → "PostgreSQL"
+- [ ] Adicionar Redis: "New Service" → "Database" → "Redis"
+- [ ] Anotar as variáveis automáticas geradas: `DATABASE_URL` e `REDIS_URL`
+
+### 9.5 — Variáveis de Ambiente (Backend)
+- [ ] No serviço backend → aba "Variables" → adicionar TODAS as variáveis do `.env.example`
+- [ ] `DATABASE_URL` = referência automática: `${{Postgres.DATABASE_URL}}`
+- [ ] `REDIS_URL` = referência automática: `${{Redis.REDIS_URL}}`
+- [ ] `POLY_PRIVATE_KEY_1` = sua chave real
+- [ ] `POLY_WALLET_ADDRESS_1` = seu endereço real
+- [ ] Todas as outras variáveis obrigatórias
+- [ ] **Verificar:** backend sobe sem erros de validação de env vars
+
+### 9.6 — Serviço Frontend
+- [ ] Adicionar novo serviço apontando para `apps/frontend`
+- [ ] Variáveis: `NEXT_PUBLIC_BACKEND_URL` = URL pública do backend Railway
+- [ ] `NEXTAUTH_URL` = URL pública do frontend Railway
+- [ ] `NEXTAUTH_SECRET` = valor gerado
+
+### 9.7 — Migração do Banco
+- [ ] No Railway, serviço backend → aba "Settings" → "Deploy Command"
+- [ ] Adicionar: `npx prisma migrate deploy && node dist/main.js`
+- [ ] Verificar nos logs que as tabelas foram criadas
+
+### 9.8 — Domínio Personalizado (SuperDomínios)
+- [ ] Railway → serviço frontend → Settings → Domains → Add Custom Domain
+- [ ] Inserir: `sentinel.seudominio.com.br` (ou domínio de sua escolha)
+- [ ] Railway gera um CNAME — anotar
+- [ ] SuperDomínios → painel DNS → adicionar registro CNAME com o valor fornecido
+- [ ] Aguardar propagação DNS (5–30 minutos)
+- [ ] **Verificar:** acessar `sentinel.seudominio.com.br` carrega a dashboard
+
+### 9.9 — Verificação Final em Produção
+- [ ] Dashboard carrega no domínio configurado
+- [ ] Login funciona
+- [ ] Preço BTC aparece ao vivo na dashboard
+- [ ] Logs do backend aparecem no LogTerminal
+- [ ] Pelo menos uma conta Polymarket cadastrada e ativa
+- [ ] Heartbeat aparece nos logs a cada 5 segundos
+- [ ] `DRY_RUN=true` configurado para primeiro teste em produção
+

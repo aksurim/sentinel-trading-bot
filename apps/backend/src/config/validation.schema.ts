@@ -1,0 +1,55 @@
+import * as Joi from 'joi';
+
+const hexAddressRegex = /^0x[a-fA-F0-9]{40}$/;
+
+export const validationSchema = Joi.object({
+  NEXTAUTH_SECRET: Joi.string().min(16).required(),
+  NEXTAUTH_URL: Joi.string().uri().required(),
+  DASHBOARD_USERNAME: Joi.string().min(3).required(),
+  DASHBOARD_PASSWORD: Joi.string().min(1).required(),
+
+  DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).required(),
+  REDIS_URL: Joi.string().uri({ scheme: ['redis', 'rediss'] }).required(),
+
+  BACKEND_PORT: Joi.number().port().default(4000),
+  BACKEND_URL: Joi.string().uri().required(),
+  JWT_SECRET: Joi.string().min(16).required(),
+
+  POLY_PRIVATE_KEY_1: Joi.string().pattern(/^0x[a-fA-F0-9]{64}$/).required(),
+  POLY_WALLET_ADDRESS_1: Joi.string().pattern(hexAddressRegex).required(),
+  POLY_SIGNER_ADDRESS_1: Joi.string().pattern(hexAddressRegex).required(),
+  POLY_SIGNATURE_TYPE_1: Joi.number().valid(0, 1, 2).required(),
+
+  POLY_PRIVATE_KEY_2: Joi.alternatives()
+    .try(Joi.string().pattern(/^0x[a-fA-F0-9]{64}$/), Joi.string().valid('0x...'))
+    .optional(),
+  POLY_WALLET_ADDRESS_2: Joi.alternatives()
+    .try(Joi.string().pattern(hexAddressRegex), Joi.string().valid('0x...'))
+    .optional(),
+  POLY_SIGNER_ADDRESS_2: Joi.alternatives()
+    .try(Joi.string().pattern(hexAddressRegex), Joi.string().valid('0x...'))
+    .optional(),
+  POLY_SIGNATURE_TYPE_2: Joi.number().valid(0, 1, 2).optional(),
+
+  CLOB_HOST: Joi.string().uri().required(),
+  GAMMA_API: Joi.string().uri().required(),
+  DATA_API: Joi.string().uri().required(),
+  RELAYER_URL: Joi.string().uri().required(),
+  WS_URL: Joi.string().uri({ scheme: ['ws', 'wss'] }).required(),
+  POLYGON_CHAIN_ID: Joi.number().integer().required(),
+
+  USDC_CONTRACT: Joi.string().pattern(hexAddressRegex).required(),
+  CTF_CONTRACT: Joi.string().pattern(hexAddressRegex).required(),
+  CTF_EXCHANGE: Joi.string().pattern(hexAddressRegex).required(),
+  NEG_RISK_EXCHANGE: Joi.string().pattern(hexAddressRegex).required(),
+
+  RPC_URL: Joi.string().uri().required(),
+  BINANCE_WS_URL: Joi.string().uri({ scheme: ['ws', 'wss'] }).required(),
+
+  MAX_POSITION_USDC: Joi.number().positive().required(),
+  MAX_DAILY_LOSS_USDC: Joi.number().positive().required(),
+  MAX_OPEN_POSITIONS: Joi.number().integer().positive().required(),
+  BTC5MIN_MIN_CONFIDENCE: Joi.number().min(0).max(1).required(),
+  ARB_MIN_PROFIT_PCT: Joi.number().min(0).required(),
+});
+
