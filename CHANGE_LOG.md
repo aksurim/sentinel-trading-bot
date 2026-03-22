@@ -3,6 +3,13 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-22] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
+**Tipo:** Melhoria
+**Causa raiz:** A fase 2.4 exigia formalizar versionamento remoto para sincronizar progresso local com GitHub e padronizar fechamento por commit/push.
+**Solucao aplicada:** Configurado `origin` para `https://github.com/aksurim/sentinel-trading-bot.git`; branch local renomeada para `main`; realizados commits em PT-BR e push inicial com upstream; checklist da fase 2.4 e bloco recorrente de fechamento foram marcados como concluidos.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`, `.gitignore`
+**Como evitar no futuro:** Ao iniciar monorepo novo, configurar remoto e branch principal cedo para evitar acúmulo de alterações locais sem rastreabilidade no GitHub.
+
 ## [2026-03-22] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
 **Tipo:** Melhoria
 **Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.

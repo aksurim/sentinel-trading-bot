@@ -103,22 +103,22 @@
   - [ ] `sentinel-btc5m-trader`
 - [x] Definir descrição curta (<= 135 caracteres):
   - [x] `Bot de trading para Polymarket focado em BTC 5min, com gestao de risco, multi-conta e dashboard em tempo real.`
-- [ ] Criar repositório no GitHub com nome + descrição escolhidos
-- [ ] Configurar remote `origin` local para o repositório criado
-- [ ] Salvar alterações relevantes da fase atual (`git add`)
-- [ ] Criar commit da fase com mensagem clara em PT-BR
-- [ ] Fazer push para branch principal no GitHub
-- [ ] **Verificar:** repositório remoto contém os commits esperados da fase
+- [x] Criar repositório no GitHub com nome + descrição escolhidos
+- [x] Configurar remote `origin` local para o repositório criado
+- [x] Salvar alterações relevantes da fase atual (`git add`)
+- [x] Criar commit da fase com mensagem clara em PT-BR
+- [x] Fazer push para branch principal no GitHub
+- [x] **Verificar:** repositório remoto contém os commits esperados da fase
 
 ---
 
 ## BLOCO RECORRENTE — FECHAMENTO IMPORTANTE (REPETIR AO FINAL DE CADA FASE PRINCIPAL)
 
-- [ ] Salvar alterações finais da fase no workspace
-- [ ] Revisar arquivos alterados (`git status` + diff)
-- [ ] Criar commit em PT-BR com escopo da fase concluída
-- [ ] Fazer push para o GitHub
-- [ ] Confirmar no remoto que o push foi aplicado
+- [x] Salvar alterações finais da fase no workspace
+- [x] Revisar arquivos alterados (`git status` + diff)
+- [x] Criar commit em PT-BR com escopo da fase concluída
+- [x] Fazer push para o GitHub
+- [x] Confirmar no remoto que o push foi aplicado
 
 ## FASE 3 — CONTAS POLYMARKET
 
