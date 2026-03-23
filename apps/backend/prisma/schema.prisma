@@ -8,14 +8,18 @@ datasource db {
 }
 
 model Account {
-  id            String            @id @default(cuid())
-  name          String
-  walletAddress String            @unique
-  signerAddress String
-  signatureType Int               @default(0)
-  encryptedKey  String
-  isActive      Boolean           @default(true)
-  createdAt     DateTime          @default(now())
+  id                    String            @id @default(cuid())
+  name                  String
+  walletAddress         String            @unique
+  signerAddress         String
+  signatureType         Int               @default(0)
+  encryptedKey          String
+  encryptedApiKey       String?
+  encryptedSecret       String?
+  encryptedPassphrase   String?
+  apiKeyDerivedAt       DateTime?
+  isActive              Boolean           @default(true)
+  createdAt             DateTime          @default(now())
 
   positions  Position[]
   trades     Trade[]

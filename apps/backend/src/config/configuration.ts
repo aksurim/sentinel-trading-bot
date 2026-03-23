@@ -21,12 +21,20 @@ export default () => ({
     relayerUrl: process.env.RELAYER_URL,
     wsUrl: process.env.WS_URL,
     polygonChainId: Number(process.env.POLYGON_CHAIN_ID ?? 137),
+    account1: {
+      apiKey: process.env.POLY_API_KEY_1,
+      secret: process.env.POLY_SECRET_1,
+      passphrase: process.env.POLY_PASSPHRASE_1,
+    },
   },
   contracts: {
     usdc: process.env.USDC_CONTRACT,
     ctf: process.env.CTF_CONTRACT,
     ctfExchange: process.env.CTF_EXCHANGE,
     negRiskExchange: process.env.NEG_RISK_EXCHANGE,
+  },
+  blockchain: {
+    rpcUrl: process.env.RPC_URL,
   },
   binance: {
     wsUrl: process.env.BINANCE_WS_URL,

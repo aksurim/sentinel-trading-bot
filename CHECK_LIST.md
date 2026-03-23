@@ -123,46 +123,65 @@
 ## FASE 3 — CONTAS POLYMARKET
 
 ### 3.1 — AccountsModule Backend
-- [ ] Criar `src/accounts/accounts.module.ts`
-- [ ] Criar `src/accounts/accounts.service.ts` com métodos:
-  - [ ] `create(dto)` — encripta private key com AES-256, salva no banco
-  - [ ] `findAll()` — lista contas sem expor private keys
-  - [ ] `findOne(id)` — retorna conta sem private key
-  - [ ] `getDecryptedKey(id)` — método privado, apenas para uso interno
-  - [ ] `toggleActive(id)` — ativa/desativa conta
-- [ ] Criar `src/accounts/accounts.controller.ts` com CRUD (protegido por JwtAuthGuard)
-- [ ] Criar DTOs com validação class-validator
-- [ ] **Verificar:** criar conta via POST /accounts funciona (key encriptada no banco)
-- [ ] **Verificar:** GET /accounts NÃO retorna private keys
+- [x] Criar `src/accounts/accounts.module.ts`
+- [x] Criar `src/accounts/accounts.service.ts` com métodos:
+  - [x] `create(dto)` — encripta private key com AES-256, salva no banco
+  - [x] `findAll()` — lista contas sem expor private keys
+  - [x] `findOne(id)` — retorna conta sem private key
+  - [x] `getDecryptedKey(id)` — método privado, apenas para uso interno
+  - [x] `toggleActive(id)` — ativa/desativa conta
+- [x] Criar `src/accounts/accounts.controller.ts` com CRUD (protegido por JwtAuthGuard)
+- [x] Criar DTOs com validação class-validator
+- [x] **Verificar:** criar conta via POST /accounts funciona (key encriptada no banco)
+- [x] **Verificar:** GET /accounts NÃO retorna private keys
 
 ### 3.2 — ClobService
-- [ ] Criar `src/polymarket/clob.service.ts`
-- [ ] Método `initClient(accountId)` → inicializa `ClobClient` para a conta
-- [ ] Método `deriveCredentials(accountId)` → chama `createOrDeriveApiKey()`
-- [ ] Método `getOrderBook(tokenId)` → retorna bids + asks
-- [ ] Método `getMidpoint(tokenId)` → retorna preço médio
-- [ ] Método `getSpread(tokenId)` → retorna spread
-- [ ] Método `getTickSize(tokenId)` → retorna tick size
-- [ ] Método `getFeeRate(tokenId)` → retorna fee rate (SEMPRE buscar dinamicamente)
-- [ ] Método `placeOrder(accountId, orderParams)` → cria e envia ordem
-- [ ] Método `cancelOrder(accountId, orderId)` → cancela ordem
-- [ ] Método `getOpenOrders(accountId)` → lista ordens abertas
-- [ ] **Verificar:** `getMidpoint` de um token BTC válido retorna número entre 0 e 1
-- [ ] **Verificar:** `getOrderBook` retorna array de bids e asks
+- [x] Criar `src/polymarket/clob.service.ts`
+- [x] Método `initClient(accountId)` → inicializa `ClobClient` para a conta
+- [x] Método `deriveCredentials(accountId)` → chama `createOrDeriveApiKey()`
+- [x] Método `getBalanceAllowance(accountId, params)` → consulta saldo + allowance do funder
+- [x] Método `getTradingReadiness(accountId, orderParams)` → retorna status (`PRONTA_PARA_OPERAR` | `SALDO_INSUFICIENTE` | `CREDENCIAL_INVALIDA`)
+- [x] Em `getTradingReadiness`, conta inexistente deve retornar erro de domínio (input inválido), não `CREDENCIAL_INVALIDA`
+- [x] Método `releaseAllowance(accountId, params)` → envia aprovação on-chain a partir do backend
+- [x] Endpoint protegido `POST /accounts/:id/allowance/release` chamando `releaseAllowance`
+- [x] Método `getOrderBook(tokenId)` → retorna bids + asks
+- [x] Método `getMidpoint(tokenId)` → retorna preço médio
+- [x] Método `getSpread(tokenId)` → retorna spread
+- [x] Método `getTickSize(tokenId)` → retorna tick size
+- [x] Método `getFeeRate(tokenId)` → retorna fee rate (SEMPRE buscar dinamicamente)
+- [x] Método `placeOrder(accountId, orderParams)` → cria e envia ordem
+- [x] Em `placeOrder`, `orderParams.requiredAmount` deve usar base units string (inteiro), nunca decimal humano
+- [x] Em `placeOrder`, usar `nonce="0"` e gerar `salt` aleatório por ordem para unicidade
+- [x] Em `placeOrder`, persistir `orderID` retornado pela Polymarket como ID canônico da ordem
+- [x] No `placeOrder`, bloquear envio quando allowance/saldo estiver insuficiente (preflight obrigatório)
+- [x] Método `cancelOrder(accountId, orderId)` → cancela ordem
+- [x] Método `getOpenOrders(accountId)` → lista ordens abertas
+- [x] **Verificar:** `getMidpoint` de um token BTC válido retorna número entre 0 e 1
+- [x] **Verificar:** `getOrderBook` retorna array de bids e asks
+- [x] **Verificar:** `getTradingReadiness` sinaliza `SALDO_INSUFICIENTE` quando o saldo USDC está abaixo do mínimo
+- [x] **Verificar:** `releaseAllowance` em conta `signatureType=2` retorna sucesso sem transação on-chain (`txHashes=[]`)
+- [x] **Verificar:** em falha on-chain, prontidão permanece bloqueada e motivo é retornado com clareza
 
 ### 3.3 — Derivação de Credenciais
-- [ ] No `ClobService.initClient`, verificar se a conta já tem `apiKey` no banco
-- [ ] Se não tem: chamar `deriveCredentials`, salvar `apiKey`, `secret`, `passphrase` encriptados
-- [ ] Se tem: usar as credenciais existentes
-- [ ] **Verificar:** segunda chamada ao `initClient` usa credenciais do banco (não deriva novamente)
+- [x] No `ClobService.initClient`, verificar se a conta já tem `apiKey` no banco
+- [x] Se não tem: chamar `deriveCredentials`, salvar `apiKey`, `secret`, `passphrase` encriptados
+- [x] Se tem: usar as credenciais existentes
+- [x] **Verificar:** segunda chamada ao `initClient` usa credenciais do banco (não deriva novamente)
 
 ### 3.4 — Frontend Accounts Page
-- [ ] Criar `src/app/dashboard/accounts/page.tsx`
-- [ ] Listar contas com card: nome, endereço truncado, saldo, estratégias ativas, toggle ON/OFF
-- [ ] Modal "Adicionar Conta" com campos: nome, private key (input type=password), tipo de assinatura
-- [ ] Ao salvar, private key é enviada UMA VEZ ao backend e não fica armazenada no estado do frontend
-- [ ] **Verificar:** conta aparece na lista após criar
-- [ ] **Verificar:** toggle de ativo/inativo funciona
+- [x] Criar `src/app/dashboard/accounts/page.tsx`
+- [x] Listar contas com card: nome, endereço truncado, saldo, estratégias ativas, toggle ON/OFF
+- [x] Exibir no card o status de prontidão (`PRONTA_PARA_OPERAR`/`SALDO_INSUFICIENTE`/`CREDENCIAL_INVALIDA`) com semáforo verde/amarelo/vermelho
+- [x] Exibir no card aviso informativo para conta `signatureType=2`: "allowance manual nao necessario"
+- [x] Modal de confirmação de allowance com: `side` (BUY/SELL), `scope` (EXATO/MAX) e aviso de risco
+- [x] Exibir substatus no card durante fluxo (`SUBMETENDO_ALLOWANCE`, `CONFIRMANDO_ALLOWANCE`, `ALLOWANCE_FALHOU`)
+- [x] Modal "Adicionar Conta" com campos: nome, private key (input type=password), tipo de assinatura
+- [x] Modal "Adicionar Conta" com TODOS os 8 campos: name, walletAddress, privateKey, apiKey, secret, passphrase, signatureType
+- [x] Ao salvar, credenciais são enviadas ao backend UMA VEZ e não ficam armazenadas no estado do frontend
+- [x] **Verificar:** conta aparece na lista após criar
+- [x] **Verificar:** toggle de ativo/inativo funciona
+- [x] **Verificar:** status muda para verde quando allowance e saldo da conta estiverem OK
+- [ ] **Verificar:** clique em `Liberar allowance` dispara chamada backend e atualiza status do card sem recarregar a página
 
 ---
 

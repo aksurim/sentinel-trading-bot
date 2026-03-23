@@ -1,18 +1,19 @@
 import { DefaultSession } from 'next-auth';
-import { JWT as DefaultJWT } from 'next-auth/jwt';
 
 declare module 'next-auth' {
   interface Session {
-    accessToken?: string;
-    accessTokenExp?: number;
     user?: DefaultSession['user'];
+    backendToken?: string;
+  }
+
+  interface User {
+    backendToken?: string;
   }
 }
 
 declare module 'next-auth/jwt' {
-  interface JWT extends DefaultJWT {
-    backendAccessToken?: string;
-    backendAccessTokenExp?: number;
+  interface JWT {
+    backendToken?: string;
   }
 }
 

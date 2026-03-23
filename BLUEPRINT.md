@@ -605,6 +605,16 @@ O backend valida o JWT do NextAuth em todas as rotas REST usando um guard NestJS
 #### Página: `/dashboard/accounts`
 - Lista de todas as contas configuradas
 - Card por conta: nome, endereço (truncado), saldo USDC, PnL total, estratégias ativas, botão ON/OFF
+- Card por conta também exibe **Status de Prontidão para Trading** (semáforo):
+  - Verde: `PRONTA_PARA_OPERAR` (saldo + allowance OK para o fluxo atual)
+  - Amarelo: `ALLOWANCE_PENDENTE` ou `SALDO_BAIXO`
+  - Vermelho: `CREDENCIAL_INVALIDA`/`ERRO_CONECTIVIDADE`
+- Quando status for `ALLOWANCE_PENDENTE`, exibir ação explícita no card: botão **"Liberar allowance"**
+- Clique em "Liberar allowance" abre modal de confirmação com tipo de aprovação:
+  - BUY: aprovar USDC.e para Exchange
+  - SELL: aprovar token condicional para Exchange (ou `setApprovalForAll` quando aplicável)
+  - Escopo: `EXATO` (valor da ordem) ou `MAX` (one-time operacional)
+- Após submissão on-chain: mostrar substatus no card (`SUBMETENDO`, `CONFIRMANDO`, `FALHA`, `CONCLUIDO`) até atualizar a prontidão final
 - Botão "Adicionar Conta" → modal com formulário seguro
 
 #### Página: `/dashboard/strategies`
@@ -714,6 +724,54 @@ Endpoints usados pelo bot:
   GET    /tick-size      → tick size do mercado
   GET    /fee-rate       → fee do mercado (buscar sempre dinamicamente)
 ```
+
+### Pré-requisito de Trading ("Abrir a Porteira" = Allowance)
+
+Antes de enviar ordens, o **funder address** da conta precisa ter aprovação on-chain para o Exchange gastar os ativos corretos.
+
+- BUY: allowance de **USDC.e** >= valor de compra.
+- SELL: allowance de **conditional token** >= quantidade de venda.
+
+Regras operacionais do Sentinel:
+1. Não enviar ordem se `balance/allowance` estiver insuficiente.
+2. Rodar preflight por conta antes do primeiro trade e periodicamente durante operação.
+3. Expor status por conta na dashboard (`PRONTA_PARA_OPERAR`, `ALLOWANCE_PENDENTE`, etc.).
+4. Tratar `INVALID_ORDER_NOT_ENOUGH_BALANCE` como sinal de rechecagem imediata de allowance.
+
+Contrato backend para ação de liberação via dashboard:
+- Endpoint protegido: `POST /accounts/:id/allowance/release`
+- Body mínimo: `{ side: "BUY" | "SELL", tokenId?: string, scope: "EXATO" | "MAX", amount?: string }`
+- Resposta: `{ txHash: string, status: "SUBMETIDO" | "CONFIRMADO" | "FALHA" }`
+- Regra: private key nunca sai do backend; assinatura e envio da transação de aprovação acontecem apenas no backend.
+
+Estados canônicos de prontidão por conta:
+- `PRONTA_PARA_OPERAR`
+- `ALLOWANCE_PENDENTE`
+- `SALDO_BAIXO`
+- `CREDENCIAL_INVALIDA`
+- `ERRO_CONECTIVIDADE`
+
+Subestados transitórios de UX (somente dashboard):
+- `SUBMETENDO_ALLOWANCE`
+- `CONFIRMANDO_ALLOWANCE`
+- `ALLOWANCE_FALHOU`
+
+Referências oficiais (docs/polymarket):
+- `Documentation/Trading/Orders/Orders Overview.md` (seção Allowances)
+- `Documentation/Trading/Quickstart.md` (insufficient allowance)
+- `Documentation/Trading/Client Reference/Client Reference L2 Methods.md` (`getBalanceAllowance`)
+
+### Contrato Interno de placeOrder (Sentinel)
+
+Para evitar ambiguidade entre frontend/estratégias e payload da Polymarket:
+
+1. `orderParams.requiredAmount` no backend deve estar em **base units string** (inteiro), nunca decimal humano.
+   - Exemplo USDC.e: `$50.00` -> `"50000000"`.
+2. Unicidade da ordem segue padrão Polymarket:
+   - `nonce` de ordem pode ser `"0"`.
+   - `salt` deve ser **aleatório por ordem** (fonte criptográfica), evitando duplicatas.
+3. `orderID` retornado pela Polymarket é a referência canônica para persistência/cancelamento.
+4. Em `INVALID_ORDER_DUPLICATED`, gerar novo `salt`, revalidar risco e reenviar uma única vez (sem loop infinito).
 
 ### Gamma API (descoberta de mercados)
 
