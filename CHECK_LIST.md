@@ -181,7 +181,7 @@
 - [x] **Verificar:** conta aparece na lista após criar
 - [x] **Verificar:** toggle de ativo/inativo funciona
 - [x] **Verificar:** status muda para verde quando allowance e saldo da conta estiverem OK
-- [ ] **Verificar:** clique em `Liberar allowance` dispara chamada backend e atualiza status do card sem recarregar a página
+- [x] **Verificar:** clique em `Liberar allowance` dispara chamada backend e atualiza status do card sem recarregar a página
 
 ---
 

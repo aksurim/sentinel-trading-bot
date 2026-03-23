@@ -1,2 +1,1 @@
 export const READINESS_REQUIRED_AMOUNT = '1000000';
-

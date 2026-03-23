@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { READINESS_REQUIRED_AMOUNT } from '@/lib/constants/trading';
+import { toast } from 'sonner';
 import {
   Dialog,
   DialogContent,
@@ -13,8 +13,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-
-const SIMULAR_FALHA = false;
 
 interface ReadinessBadgeView {
   status: 'PRONTA_PARA_OPERAR' | 'SALDO_INSUFICIENTE' | 'CREDENCIAL_INVALIDA' | 'INDISPONIVEL';
@@ -32,6 +30,11 @@ export interface AccountCardView {
   balance: string;
   activeStrategies: number;
   readiness: ReadinessBadgeView;
+}
+
+interface TradingReadinessResponse {
+  status?: 'PRONTA_PARA_OPERAR' | 'SALDO_INSUFICIENTE' | 'CREDENCIAL_INVALIDA';
+  balance?: string;
 }
 
 function truncateAddress(address: string): string {
@@ -54,56 +57,68 @@ type AllowanceSubstatus =
   | 'ALLOWANCE_FALHOU'
   | null;
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+function formatUsdcBaseUnits(value: string): string {
+  if (!/^\d+$/.test(value)) {
+    return '-';
+  }
+
+  const raw = BigInt(value);
+  const decimals = BigInt(6);
+  const divisor = BigInt(10) ** decimals;
+  const integerPart = raw / divisor;
+  const decimalPart = raw % divisor;
+  const decimalText = decimalPart.toString().padStart(Number(decimals), '0').replace(/0+$/, '');
+
+  if (decimalText.length === 0) {
+    return `$${integerPart.toString()}`;
+  }
+
+  return `$${integerPart.toString()}.${decimalText}`;
+}
+
+function mapReadinessBadge(status: TradingReadinessResponse['status']): ReadinessBadgeView {
+  if (status === 'PRONTA_PARA_OPERAR') {
+    return {
+      status,
+      label: 'Pronta para operar',
+      dotClassName: 'bg-emerald-400',
+      textClassName: 'text-emerald-300',
+    };
+  }
+
+  if (status === 'SALDO_INSUFICIENTE') {
+    return {
+      status,
+      label: 'Saldo insuficiente',
+      dotClassName: 'bg-amber-400',
+      textClassName: 'text-amber-300',
+    };
+  }
+
+  if (status === 'CREDENCIAL_INVALIDA') {
+    return {
+      status,
+      label: 'Credencial invalida',
+      dotClassName: 'bg-red-500',
+      textClassName: 'text-red-300',
+    };
+  }
+
+  return {
+    status: 'INDISPONIVEL',
+    label: 'Indisponivel',
+    dotClassName: 'bg-slate-500',
+    textClassName: 'text-slate-300',
+  };
 }
 
 export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [allowanceSide, setAllowanceSide] = useState<'BUY' | 'SELL'>('BUY');
   const [allowanceScope, setAllowanceScope] = useState<'EXATO' | 'MAX'>('MAX');
-  const [localReadiness, setLocalReadiness] = useState(card.readiness);
-  const [localBalance, setLocalBalance] = useState(card.balance);
   const [allowanceSubstatus, setAllowanceSubstatus] = useState<AllowanceSubstatus>(null);
-  const [isReleasingAllowance, setIsReleasingAllowance] = useState(false);
-
-  function mapReadinessFromBackend(status?: string): ReadinessBadgeView {
-    if (status === 'PRONTA_PARA_OPERAR') {
-      return {
-        status: 'PRONTA_PARA_OPERAR',
-        label: 'Pronta para operar',
-        dotClassName: 'bg-emerald-400',
-        textClassName: 'text-emerald-300',
-      };
-    }
-
-    if (status === 'SALDO_INSUFICIENTE') {
-      return {
-        status: 'SALDO_INSUFICIENTE',
-        label: 'Saldo insuficiente',
-        dotClassName: 'bg-amber-400',
-        textClassName: 'text-amber-300',
-      };
-    }
-
-    if (status === 'CREDENCIAL_INVALIDA') {
-      return {
-        status: 'CREDENCIAL_INVALIDA',
-        label: 'Credencial invalida',
-        dotClassName: 'bg-red-500',
-        textClassName: 'text-red-300',
-      };
-    }
-
-    return {
-      status: 'INDISPONIVEL',
-      label: 'Indisponivel',
-      dotClassName: 'bg-slate-500',
-      textClassName: 'text-slate-300',
-    };
-  }
+  const [currentBalance, setCurrentBalance] = useState(card.balance);
+  const [currentReadiness, setCurrentReadiness] = useState(card.readiness);
 
   async function handleConfirmAllowance(): Promise<void> {
     if (!backendToken) {
@@ -112,16 +127,9 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
     }
 
     setIsModalOpen(false);
-    setIsReleasingAllowance(true);
 
     try {
       setAllowanceSubstatus('SUBMETENDO_ALLOWANCE');
-      await wait(600);
-
-      if (SIMULAR_FALHA) {
-        throw new Error('Falha simulada de allowance.');
-      }
-
       const releaseResponse = await fetch(`${backendUrl}/accounts/${card.id}/allowance/release`, {
         method: 'POST',
         headers: {
@@ -135,20 +143,13 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
       });
 
       if (!releaseResponse.ok) {
-        const responseBody = (await releaseResponse.json().catch(() => null)) as
-          | { message?: string | string[] }
+        const errorBody = (await releaseResponse.json().catch(() => null)) as
+          | { message?: string }
           | null;
-        const backendMessage = Array.isArray(responseBody?.message)
-          ? responseBody.message.join(' | ')
-          : responseBody?.message;
-        throw new Error(backendMessage ?? 'Falha ao liberar allowance.');
+        throw new Error(errorBody?.message ?? 'Falha ao liberar allowance.');
       }
 
       setAllowanceSubstatus('CONFIRMANDO_ALLOWANCE');
-      await wait(900);
-
-      // Atualiza o card localmente, sem reload da página.
-      setLocalReadiness(mapReadinessFromBackend('PRONTA_PARA_OPERAR'));
 
       const readinessResponse = await fetch(`${backendUrl}/accounts/${card.id}/trading-readiness`, {
         method: 'POST',
@@ -163,42 +164,18 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
       });
 
       if (readinessResponse.ok) {
-        const readinessPayload = (await readinessResponse.json()) as {
-          status?: string;
-          balance?: string;
-        };
-
-        setLocalReadiness(mapReadinessFromBackend(readinessPayload.status));
-
-        if (typeof readinessPayload.balance === 'string') {
-          const balanceRaw = readinessPayload.balance;
-          if (/^\d+$/.test(balanceRaw)) {
-            const raw = BigInt(balanceRaw);
-            const decimals = BigInt(6);
-            const divisor = BigInt(10) ** decimals;
-            const integerPart = raw / divisor;
-            const decimalPart = raw % divisor;
-            const decimalText = decimalPart
-              .toString()
-              .padStart(Number(decimals), '0')
-              .replace(/0+$/, '');
-            const formattedBalance =
-              decimalText.length === 0
-                ? `$${integerPart.toString()}`
-                : `$${integerPart.toString()}.${decimalText}`;
-            setLocalBalance(formattedBalance);
-          }
+        const payload = (await readinessResponse.json()) as TradingReadinessResponse;
+        if (typeof payload.balance === 'string') {
+          setCurrentBalance(formatUsdcBaseUnits(payload.balance));
         }
+        setCurrentReadiness(mapReadinessBadge(payload.status));
       }
 
-      toast.success('Allowance atualizado com sucesso.');
+      toast.success('Allowance processado com sucesso.');
       setAllowanceSubstatus(null);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Falha ao liberar allowance.';
+    } catch {
       setAllowanceSubstatus('ALLOWANCE_FALHOU');
-      toast.error(message);
-    } finally {
-      setIsReleasingAllowance(false);
+      toast.error('Falha ao liberar allowance.');
     }
   }
 
@@ -224,24 +201,24 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
 
       {card.signatureType === 2 ? (
         <div className="mt-3 rounded-md border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Aprovacao gerenciada pela Polymarket
+          allowance manual nao necessario
         </div>
       ) : null}
 
       <dl className="mt-4 space-y-2 text-sm">
         <div className="flex items-center justify-between">
           <dt className="text-[color:var(--text-secondary)]">Status</dt>
-          <dd className={`inline-flex items-center gap-2 ${localReadiness.textClassName}`}>
+          <dd className={`inline-flex items-center gap-2 ${currentReadiness.textClassName}`}>
             <span
-              className={`inline-block h-2.5 w-2.5 rounded-full ${localReadiness.dotClassName}`}
+              className={`inline-block h-2.5 w-2.5 rounded-full ${currentReadiness.dotClassName}`}
               aria-hidden
             />
-            {localReadiness.label}
+            {currentReadiness.label}
           </dd>
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-[color:var(--text-secondary)]">Saldo</dt>
-          <dd>{localBalance}</dd>
+          <dd>{currentBalance}</dd>
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-[color:var(--text-secondary)]">Estrategias ativas</dt>
@@ -261,33 +238,17 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
 
       <div className="mt-4">
         <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-          {card.signatureType === 2 ? (
-            <div
-              title="Contas criadas no site Polymarket nao precisam de aprovacao manual"
-              className="w-full"
-            >
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full cursor-not-allowed opacity-50"
-                disabled
-              >
-                Aprovacao gerenciada pela Polymarket
-              </Button>
-            </div>
-          ) : (
-            <DialogTrigger asChild>
-              <Button type="button" variant="outline" className="w-full">
-                Liberar allowance
-              </Button>
-            </DialogTrigger>
-          )}
+          <DialogTrigger asChild>
+            <Button type="button" variant="outline" className="w-full">
+              Liberar allowance
+            </Button>
+          </DialogTrigger>
           <DialogContent className="border border-[color:var(--border)] bg-[color:var(--bg-secondary)] text-[color:var(--text-primary)] sm:max-w-md">
             <DialogHeader>
               <DialogTitle>Confirmar liberacao de allowance</DialogTitle>
               <DialogDescription className="text-[color:var(--text-secondary)]">
-                Revise os parametros abaixo antes de seguir. A acao envia a solicitacao para o
-                backend com sua sessao atual.
+                Revise os parametros abaixo antes de seguir. Ao confirmar, o card envia para o
+                backend e atualiza o status sem recarregar a pagina.
               </DialogDescription>
             </DialogHeader>
 
@@ -346,8 +307,8 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="button" onClick={handleConfirmAllowance} disabled={isReleasingAllowance}>
-                {isReleasingAllowance ? 'Processando...' : 'Confirmar'}
+              <Button type="button" onClick={handleConfirmAllowance}>
+                Confirmar
               </Button>
             </DialogFooter>
           </DialogContent>

@@ -249,85 +249,79 @@ export class ClobService {
   }
 
   async deriveCredentials(accountId: string): Promise<DerivedApiCredentials> {
-	// Fonte primária: variáveis do .env (conta 1)
-	const envApiKey = this.configService.get<string>('polymarket.account1.apiKey')?.trim();
-	const envSecret = this.configService.get<string>('polymarket.account1.secret')?.trim();
-	const envPassphrase = this.configService
-	  .get<string>('polymarket.account1.passphrase')
-	  ?.trim();
+    const account = await this.prismaService.account.findUnique({
+      where: { id: accountId },
+      select: {
+        walletAddress: true,
+        signerAddress: true,
+        encryptedApiKey: true,
+        encryptedSecret: true,
+        encryptedPassphrase: true,
+      },
+    });
 
-	if (envApiKey && envSecret && envPassphrase) {
-	  // Persistência best-effort: não bloquear o fluxo se falhar.
-	  try {
-		await this.prismaService.account.update({
-		  where: { id: accountId },
-		  data: {
-			encryptedApiKey: this.encryptCredential(envApiKey),
-			encryptedSecret: this.encryptCredential(envSecret),
-			encryptedPassphrase: this.encryptCredential(envPassphrase),
-			apiKeyDerivedAt: new Date(),
-		  },
-		});
-	  } catch {
-		// Sem throw: fallback continua confiando na fonte primária em memória.
-	  }
+    if (!account) {
+      throw new Error('Conta nao encontrada para derivar credenciais L2.');
+    }
 
-	  return {
-		apiKey: envApiKey,
-		secret: envSecret,
-		passphrase: envPassphrase,
-	  };
-	}
+    // Regra principal: cada conta usa suas proprias credenciais salvas no banco.
+    if (account.encryptedApiKey && account.encryptedSecret && account.encryptedPassphrase) {
+      return {
+        apiKey: this.encryptionService.decrypt(account.encryptedApiKey),
+        secret: this.encryptionService.decrypt(account.encryptedSecret),
+        passphrase: this.encryptionService.decrypt(account.encryptedPassphrase),
+      };
+    }
 
-	// Verificar se já tem credenciais no banco
-	const account = await this.prismaService.account.findUnique({
-	  where: { id: accountId },
-	  select: {
-		encryptedApiKey: true,
-		encryptedSecret: true,
-		encryptedPassphrase: true,
-		apiKeyDerivedAt: true,
-	  },
-	});
+    // Fallback temporario controlado: usar .env apenas quando a conta corrente
+    // for exatamente a conta principal definida no ambiente.
+    const envWallet = this.configService.get<string>('POLY_WALLET_ADDRESS_1')?.trim().toLowerCase();
+    const envSigner = this.configService.get<string>('POLY_SIGNER_ADDRESS_1')?.trim().toLowerCase();
+    const envApiKey = this.configService.get<string>('polymarket.account1.apiKey')?.trim();
+    const envSecret = this.configService.get<string>('polymarket.account1.secret')?.trim();
+    const envPassphrase = this.configService.get<string>('polymarket.account1.passphrase')?.trim();
 
-	if (
-	  !account ||
-	  !account.encryptedApiKey ||
-	  !account.encryptedSecret ||
-	  !account.encryptedPassphrase
-	) {
-	  // Não tem credenciais no banco, derivar novas
-	  const client = await this.initL1ClientForDerivation(accountId);
-	  const apiCreds = await client.createOrDeriveApiKey();
+    const isPrincipalAccount =
+      Boolean(envWallet && account.walletAddress.toLowerCase() === envWallet) ||
+      Boolean(envSigner && account.signerAddress.toLowerCase() === envSigner);
 
-	  // Armazenar no banco encriptadas
-	  await this.prismaService.account.update({
-		where: { id: accountId },
-		data: {
-		  encryptedApiKey: this.encryptionService.encrypt(apiCreds.key),
-		  encryptedSecret: this.encryptionService.encrypt(apiCreds.secret),
-		  encryptedPassphrase: this.encryptionService.encrypt(apiCreds.passphrase),
-		  apiKeyDerivedAt: new Date(),
-		},
-	  });
+    if (isPrincipalAccount && envApiKey && envSecret && envPassphrase) {
+      await this.prismaService.account.update({
+        where: { id: accountId },
+        data: {
+          encryptedApiKey: this.encryptionService.encrypt(envApiKey),
+          encryptedSecret: this.encryptionService.encrypt(envSecret),
+          encryptedPassphrase: this.encryptionService.encrypt(envPassphrase),
+          apiKeyDerivedAt: new Date(),
+        },
+      });
 
-	  return {
-		apiKey: apiCreds.key,
-		secret: apiCreds.secret,
-		passphrase: apiCreds.passphrase,
-	  };
-	}
+      return {
+        apiKey: envApiKey,
+        secret: envSecret,
+        passphrase: envPassphrase,
+      };
+    }
 
-	// Desencriptar credenciais do banco
-	const decryptedApiKey = this.encryptionService.decrypt(account.encryptedApiKey);
-	const decryptedSecret = this.encryptionService.decrypt(account.encryptedSecret);
-	const decryptedPassphrase = this.encryptionService.decrypt(account.encryptedPassphrase);
+    // Sem credenciais no banco para esta conta: derivar via L1 e persistir.
+    const client = await this.initL1ClientForDerivation(accountId);
+    const apiCreds = await client.createOrDeriveApiKey();
 
-	return {
-	  apiKey: decryptedApiKey,
-	  secret: decryptedSecret,
-	  passphrase: decryptedPassphrase,
-	};
+    await this.prismaService.account.update({
+      where: { id: accountId },
+      data: {
+        encryptedApiKey: this.encryptionService.encrypt(apiCreds.key),
+        encryptedSecret: this.encryptionService.encrypt(apiCreds.secret),
+        encryptedPassphrase: this.encryptionService.encrypt(apiCreds.passphrase),
+        apiKeyDerivedAt: new Date(),
+      },
+    });
+
+    return {
+      apiKey: apiCreds.key,
+      secret: apiCreds.secret,
+      passphrase: apiCreds.passphrase,
+    };
   }
 
   private async initL1ClientForDerivation(accountId: string): Promise<ClobClient> {

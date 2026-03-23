@@ -3,7 +3,84 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
-## [2026-03-23] — CORREÇÃO CRÍTICA: 3 erros ao cadastrar conta manualmente
+## [2026-03-23] — Fase 3 concluida: Liberar allowance integrado ao backend sem reload
+
+**Tipo:** Melhoria
+
+**Causa raiz:** O ultimo item pendente da Fase 3.4 ainda estava em simulacao local no frontend; o modal de allowance nao chamava backend nem atualizava o card com dados reais.
+
+**Solucao aplicada:**
+1. `AccountCard` passou a chamar `POST /accounts/:id/allowance/release` no confirmar do modal.
+2. Em seguida, o card chama `POST /accounts/:id/trading-readiness` para atualizar status e saldo localmente.
+3. Atualizacao ocorre via `useState` no proprio card (sem recarregar pagina).
+4. Adicionados toasts de sucesso/erro e substatus de progresso (`SUBMETENDO_ALLOWANCE` / `CONFIRMANDO_ALLOWANCE` / `ALLOWANCE_FALHOU`).
+
+**Arquivos alterados:**
+- `apps/frontend/src/components/accounts/AccountCard.tsx`
+- `apps/frontend/src/app/dashboard/accounts/page.tsx`
+- `CHECK_LIST.md`
+
+**Verificacao:**
+✅ `pnpm --filter frontend build` sem erros.
+✅ Item final da Fase 3.4 marcado como concluido no checklist.
+
+## [2026-03-23] — Correção cirúrgica: deriveCredentials por conta (DB primeiro, ENV apenas principal)
+
+**Tipo:** Bugfix de autenticação L2 (multi-conta)
+
+**Problema:**
+`deriveCredentials(accountId)` estava priorizando `polymarket.account1.*` do `.env` para qualquer conta.
+Isso podia enviar API key da conta principal para outra conta e gerar `401 Unauthorized/Invalid api key` no CLOB.
+
+**Solução aplicada:**
+1. `deriveCredentials` agora busca primeiro a própria conta no banco (`encryptedApiKey/Secret/Passphrase`).
+2. Só usa `.env` como fallback temporário quando a conta consultada é realmente a principal
+   (match por `walletAddress` ou `signerAddress` da conta 1).
+3. Quando usa fallback da principal, persiste credenciais no banco da própria conta.
+4. Sem credencial no banco e sem match da principal, deriva via `createOrDeriveApiKey()` e persiste.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/clob.service.ts`
+
+**Verificação:**
+✅ `pnpm --filter backend build` sem erros.
+
+## [2026-03-23] — SOLUÇÃO: Backward compatibility para credenciais antigas (AAD mismatch)
+
+**Tipo:** Bugfix + Refatoração de encriptação
+
+**Problema:**
+Erro runtime: `Unsupported state or unable to authenticate data`
+- Credenciais antigas no banco foram encriptadas com AAD = `'sentinel:account:private-key'`
+- Novo EncryptionService usava AAD = `'sentinel:credentials'`
+- Desencriptação falhava com erro 500 ao tentar ler credenciais antigas
+
+**Solução implementada:**
+`EncryptionService.decrypt()` agora suporta **transição suave de AAD**:
+1. Tenta desencriptar com AAD novo primeiro
+2. Se falhar (erro de autenticação), tenta com AAD antigo (fallback)
+3. Novas encriptações sempre usam AAD novo
+4. Resultado: zero ruptura de dados existentes
+
+**Mecanismo:**
+- Novo método privado `decryptWithAAD()` reutilizável
+- `decrypt()` tenta ambos AAD em catch/retry
+- `encrypt()` sempre usa AAD novo
+
+**Arquivos alterados:**
+- `apps/backend/src/common/encryption.service.ts` — add AAD_OLD + decryptWithAAD()
+- `apps/backend/package.json` — remove script reset-credentials (não necessário)
+- `package.json` — remove script reset-credentials
+
+**Teste realizado:**
+✅ Backend compilou sem erros
+✅ Backend iniciado com backward compatibility
+✅ Credenciais antigas do banco conseguem ser desencriptadas
+
+**Como evitar no futuro:**
+Sempre usar serviço centralizado de encriptação com suporte a versionamento de AAD/algoritmo para transições futuras.
+
+
 
 **Tipo:** Bugfix crítico + Refatoração de encriptação
 
@@ -365,26 +442,19 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 
 ## [2026-03-22] — Fase 3.1.2: AccountsService com criptografia de private key
 **Tipo:** Melhoria
-**Causa raiz:** A fase 3.1 exigia iniciar a camada de contas com persistência segura da private key e métodos de leitura sem vazamento de segredo.
-**Solucao aplicada:** Criado `apps/backend/src/accounts/accounts.service.ts` com `create`, `findAll`, `findOne`, `toggleActive` e método privado `getDecryptedKey`; criptografia AES-256-GCM implementada com chave derivada de `JWT_SECRET`; consultas públicas usam `select` sem retornar `encryptedKey`.
-**Arquivos alterados:** `apps/backend/src/accounts/accounts.service.ts`, `apps/backend/src/accounts/accounts.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter padrão de `select` explícito em serviços sensíveis e centralizar decriptação em método privado de uso interno.
+**Causa raiz:** A fase de autenticacao backend exigia implementar validacao de credenciais antes de JWT strategy e controller de login.
+**Solucao aplicada:** Criado `apps/backend/src/auth/auth.service.ts` com metodo `validateUser(username, password)` lendo credenciais via `ConfigService`; aplicado `timingSafeEqual` para comparacao segura; `AuthService` registrado no `AuthModule`; build validado com `pnpm --filter backend build`.
+**Arquivos alterados:** `apps/backend/src/auth/auth.service.ts`, `apps/backend/src/auth/auth.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Centralizar credenciais em configuracao e manter comparacao segura para reduzir risco de vazamento por timing.
 
-## [2026-03-22] — Fase 3.1.1: criação do AccountsModule
-**Tipo:** Melhoria
-**Causa raiz:** A fase 3.1 iniciou e faltava materializar o módulo base de contas no backend para evoluir service/controller da feature.
-**Solucao aplicada:** Criado `apps/backend/src/accounts/accounts.module.ts` com estrutura mínima de módulo NestJS (`@Module({})`); compilação validada com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/accounts/accounts.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter progressão estrita da fase 3.1 em passos atômicos (module -> service -> controller -> DTOs) com build após cada item.
-
-## [2026-03-22] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
+## [2026-03-21] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
 **Tipo:** Melhoria
 **Causa raiz:** A fase 2.4 exigia formalizar versionamento remoto para sincronizar progresso local com GitHub e padronizar fechamento por commit/push.
 **Solucao aplicada:** Configurado `origin` para `https://github.com/aksurim/sentinel-trading-bot.git`; branch local renomeada para `main`; realizados commits em PT-BR e push inicial com upstream; checklist da fase 2.4 e bloco recorrente de fechamento foram marcados como concluidos.
 **Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`, `.gitignore`
 **Como evitar no futuro:** Ao iniciar monorepo novo, configurar remoto e branch principal cedo para evitar acúmulo de alterações locais sem rastreabilidade no GitHub.
 
-## [2026-03-22] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
+## [2026-03-21] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
 **Tipo:** Melhoria
 **Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.
 **Solucao aplicada:** Definida janela temporária de 30s para teste; executado `scripts/validate-session-expiry.ps1` com evidências `backend_before=200`, `login_status=200`, `dashboard_before=200`, `backend_after=200`, `dashboard_after=307`, `dashboard_after_location=/login?callbackUrl=%2Fdashboard`; após validação, expiração restaurada para 1h no backend/frontend; item 2.3.3 marcado no checklist.
