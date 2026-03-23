@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { Wallet } from 'ethers';
 import { PrismaService } from '../database/prisma.service';
+import { EncryptionService } from '../common/encryption.service';
 
 export interface CreateAccountInput {
   name: string;
@@ -33,11 +33,10 @@ export interface TradingAccountCredentials {
 
 @Injectable()
 export class AccountsService {
-  private static readonly AAD = Buffer.from('sentinel:account:private-key', 'utf8');
-
   constructor(
     private readonly prismaService: PrismaService,
     private readonly configService: ConfigService,
+    private readonly encryptionService: EncryptionService,
   ) {}
 
   async create(input: CreateAccountInput): Promise<AccountPublicView> {
@@ -45,11 +44,11 @@ export class AccountsService {
     const signer = new Wallet(input.privateKey);
     const signerAddress = signer.address.toLowerCase();
 
-    // Encriptar credenciais secretas
-    const encryptedKey = this.encryptPrivateKey(input.privateKey);
-    const encryptedApiKey = this.encryptCredential(input.apiKey);
-    const encryptedSecret = this.encryptCredential(input.secret);
-    const encryptedPassphrase = this.encryptCredential(input.passphrase);
+    // Encriptar credenciais secretas usando serviço centralizado
+    const encryptedKey = this.encryptionService.encrypt(input.privateKey);
+    const encryptedApiKey = this.encryptionService.encrypt(input.apiKey);
+    const encryptedSecret = this.encryptionService.encrypt(input.secret);
+    const encryptedPassphrase = this.encryptionService.encrypt(input.passphrase);
 
     return this.prismaService.account.create({
       data: {
@@ -169,6 +168,7 @@ export class AccountsService {
         walletAddress: true,
         signerAddress: true,
         signatureType: true,
+        encryptedKey: true,
         encryptedApiKey: true,
         encryptedSecret: true,
         encryptedPassphrase: true,
@@ -176,17 +176,17 @@ export class AccountsService {
     });
 
     if (!account) {
-      throw new Error('Conta nao encontrada.');
+      throw new Error('Conta não encontrada.');
     }
 
     if (!account.encryptedApiKey || !account.encryptedSecret || !account.encryptedPassphrase) {
-      throw new Error('Credenciais de API nao configuradas para esta conta.');
+      throw new Error('Credenciais de API não configuradas para esta conta.');
     }
 
-    const privateKey = await this.getDecryptedKey(accountId);
-    const apiKey = this.decryptCredential(account.encryptedApiKey);
-    const secret = this.decryptCredential(account.encryptedSecret);
-    const passphrase = this.decryptCredential(account.encryptedPassphrase);
+    const privateKey = this.encryptionService.decrypt(account.encryptedKey);
+    const apiKey = this.encryptionService.decrypt(account.encryptedApiKey);
+    const secret = this.encryptionService.decrypt(account.encryptedSecret);
+    const passphrase = this.encryptionService.decrypt(account.encryptedPassphrase);
 
     return {
       walletAddress: account.walletAddress,
@@ -208,109 +208,9 @@ export class AccountsService {
     });
 
     if (!account) {
-      throw new Error('Conta nao encontrada para decriptar chave.');
+      throw new Error('Conta não encontrada para decriptar chave.');
     }
 
-    return this.decryptPrivateKey(account.encryptedKey);
-  }
-
-  private encryptPrivateKey(privateKey: string): string {
-    const encryptionKey = this.getEncryptionKey();
-    const iv = randomBytes(12);
-
-    const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
-    cipher.setAAD(AccountsService.AAD);
-
-    const encrypted = Buffer.concat([
-      cipher.update(privateKey, 'utf8'),
-      cipher.final(),
-    ]);
-
-    const authTag = cipher.getAuthTag();
-
-    return [
-      iv.toString('base64url'),
-      authTag.toString('base64url'),
-      encrypted.toString('base64url'),
-    ].join('.');
-  }
-
-  private decryptPrivateKey(encryptedPayload: string): string {
-    const encryptionKey = this.getEncryptionKey();
-    const parts = encryptedPayload.split('.');
-
-    if (parts.length !== 3) {
-      throw new Error('Formato de chave encriptada invalido.');
-    }
-
-    const iv = Buffer.from(parts[0], 'base64url');
-    const authTag = Buffer.from(parts[1], 'base64url');
-    const encrypted = Buffer.from(parts[2], 'base64url');
-
-    const decipher = createDecipheriv('aes-256-gcm', encryptionKey, iv);
-    decipher.setAAD(AccountsService.AAD);
-    decipher.setAuthTag(authTag);
-
-    const decrypted = Buffer.concat([
-      decipher.update(encrypted),
-      decipher.final(),
-    ]);
-
-    return decrypted.toString('utf8');
-  }
-
-  private getEncryptionKey(): Buffer {
-    const jwtSecret = this.configService.get<string>('auth.jwtSecret');
-
-    if (!jwtSecret) {
-      throw new Error('JWT secret nao configurado para encriptacao de chaves.');
-    }
-
-    return createHash('sha256').update(jwtSecret, 'utf8').digest();
-  }
-
-  private encryptCredential(credential: string): string {
-    const encryptionKey = this.getEncryptionKey();
-    const iv = randomBytes(12);
-
-    const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
-    cipher.setAAD(AccountsService.AAD);
-
-    const encrypted = Buffer.concat([
-      cipher.update(credential, 'utf8'),
-      cipher.final(),
-    ]);
-
-    const authTag = cipher.getAuthTag();
-
-    return [
-      iv.toString('base64url'),
-      authTag.toString('base64url'),
-      encrypted.toString('base64url'),
-    ].join('.');
-  }
-
-  private decryptCredential(encryptedPayload: string): string {
-    const encryptionKey = this.getEncryptionKey();
-    const parts = encryptedPayload.split('.');
-
-    if (parts.length !== 3) {
-      throw new Error('Formato de credencial encriptada invalido.');
-    }
-
-    const iv = Buffer.from(parts[0], 'base64url');
-    const authTag = Buffer.from(parts[1], 'base64url');
-    const encrypted = Buffer.from(parts[2], 'base64url');
-
-    const decipher = createDecipheriv('aes-256-gcm', encryptionKey, iv);
-    decipher.setAAD(AccountsService.AAD);
-    decipher.setAuthTag(authTag);
-
-    const decrypted = Buffer.concat([
-      decipher.update(encrypted),
-      decipher.final(),
-    ]);
-
-    return decrypted.toString('utf8');
+    return this.encryptionService.decrypt(account.encryptedKey);
   }
 }

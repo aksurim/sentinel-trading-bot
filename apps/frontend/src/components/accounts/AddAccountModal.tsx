@@ -175,12 +175,12 @@ export function AddAccountModal({ backendUrl, backendToken }: AddAccountModalPro
           <DialogTitle>Adicionar Nova Conta</DialogTitle>
           <DialogDescription className="text-[color:var(--text-secondary)]">
             Configure uma conta Polymarket para usar com o Sentinel Bot.
-            <div className="mt-3 rounded-lg bg-blue-950 p-3 text-sm text-blue-200">
-              <strong>Dica:</strong> Para contas criadas no site polymarket.com, selecione sempre{' '}
-              <strong>Cofre (Gnosis Safe)</strong>. Encontre API Key, Secret e Passphrase em:{' '}
-              <code className="bg-blue-900 px-2 py-1">polymarket.com/settings → Códigos do Construtor</code>
-            </div>
           </DialogDescription>
+          <div className="mt-3 rounded-lg bg-blue-950 p-3 text-sm text-blue-200">
+            <strong>Dica:</strong> Para contas criadas no site polymarket.com, selecione sempre{' '}
+            <strong>Cofre (Gnosis Safe)</strong>. Encontre API Key, Secret e Passphrase em:{' '}
+            <code className="bg-blue-900 px-2 py-1">polymarket.com/settings → Códigos do Construtor</code>
+          </div>
         </DialogHeader>
 
         <div className="space-y-4">

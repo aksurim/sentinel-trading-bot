@@ -3,7 +3,80 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
-## [2026-03-23] — Fase 3.4: Modal Adicionar Conta com 8 campos obrigatórios + backend encriptação de credenciais L2
+## [2026-03-23] — CORREÇÃO CRÍTICA: 3 erros ao cadastrar conta manualmente
+
+**Tipo:** Bugfix crítico + Refatoração de encriptação
+
+**Problemas encontrados (diagnosticados por análise completa dos arquivos):**
+
+### Problema 1 — HTML Hydration Error (Frontend)
+**Erro:** `In HTML, <div> cannot be a descendant of <p>`
+**Causa:** Modal AddAccountModal tinha `<div>` dentro de `<DialogDescription>` que renderiza como `<p>`
+**Solução:** Mover `<div>` para fora da DialogDescription (sibling, não nested)
+**Arquivo:** `apps/frontend/src/components/accounts/AddAccountModal.tsx`
+
+### Problema 2 — 401 Unauthorized no updateBalanceAllowance (Backend)
+**Erro:** `[CLOB Client] request error {"status":401,"statusText":"Unauthorized","data":{"error":"Unauthorized/Invalid api key"}}`
+**Causa raiz:** AAD (Additional Authenticated Data) mismatch na encriptação/decriptação
+- `AccountsService`: usava AAD = `'sentinel:account:private-key'`
+- `ClobService`: usava AAD = `'sentinel:clob:api-credential'`
+- Resultado: credenciais decriptadas eram **lixo** e falham na autenticação
+
+**Solução:** Criar serviço centralizado de encriptação `EncryptionService` com:
+- AAD único e constante: `'sentinel:credentials'`
+- Algoritmo único: `'aes-256-gcm'`
+- Chave única: derivada de `JWT_SECRET`
+- Métodos reutilizáveis: `encrypt()` e `decrypt()`
+
+### Problema 3 — Credenciais do .env não validadas (Backend)
+**Sintoma:** Credenciais do .env lidas mas nunca testadas antes de uso
+**Resultado:** Erros aparecem apenas quando tentam chamar a API
+**Nota:** Este será endereçado na próxima fase (validação de credenciais)
+
+**Arquivos alterados:**
+
+1. **Novo arquivo:** `apps/backend/src/common/encryption.service.ts`
+   - Serviço centralizado de encriptação/decriptação
+   - AAD constante e único
+   - Reutilizável por qualquer módulo
+
+2. **Novo arquivo:** `apps/backend/src/common/common.module.ts`
+   - Módulo que exporta EncryptionService
+
+3. **Atualizado:** `apps/backend/src/app.module.ts`
+   - Importar CommonModule (tornar EncryptionService global)
+
+4. **Atualizado:** `apps/backend/src/accounts/accounts.service.ts`
+   - Injetar EncryptionService
+   - Remover métodos antigos de encriptação (encryptPrivateKey, decryptPrivateKey, encryptCredential, decryptCredential, getEncryptionKey)
+   - Usar `this.encryptionService.encrypt()` e `.decrypt()`
+
+5. **Atualizado:** `apps/backend/src/accounts/accounts.module.ts`
+   - Importar CommonModule
+
+6. **Atualizado:** `apps/backend/src/polymarket/clob.service.ts`
+   - Remover imports desnecessários de crypto (createCipheriv, etc.)
+   - Injetar EncryptionService
+   - Simplificar métodos privados para delegarem ao EncryptionService
+   - Remover métodos antigos de encriptação com AAD diferente
+
+7. **Atualizado:** `apps/frontend/src/components/accounts/AddAccountModal.tsx`
+   - Mover dica de `<DialogDescription>` para fora (evitar nesting de div em p)
+
+**Compilação:**
+- ✅ Backend build sem erros
+- ✅ Frontend build sem erros
+
+**Como evitar no futuro:**
+1. Sempre usar serviço centralizado para operações criptográficas
+2. Nunca replicar lógica de encriptação em múltiplos serviços (causa desacordo de AAD)
+3. Testar credenciais do .env no bootstrap antes de usá-las em operações críticas
+
+**Próximo passo:**
+- Implementar validação de credenciais (handshake com Polymarket CLOB antes de salvar)
+- Testar o cadastro de conta manualmente com as correções
+
+
 
 **Tipo:** Refatoração crítica + Melhoria UX
 

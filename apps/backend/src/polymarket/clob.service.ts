@@ -2,9 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClobClient, OrderType } from '@polymarket/clob-client';
 import { Contract, providers, Wallet } from 'ethers';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { AccountsService } from '../accounts/accounts.service';
 import { PrismaService } from '../database/prisma.service';
+import { EncryptionService } from '../common/encryption.service';
 
 interface DerivedApiCredentials {
   apiKey: string;
@@ -201,9 +201,10 @@ export class ClobService {
   private readonly clientsWithL2CredsByAccountId = new Map<string, ClobClient>();
 
   constructor(
-	private readonly configService: ConfigService,
-	private readonly accountsService: AccountsService,
-	private readonly prismaService: PrismaService,
+    private readonly configService: ConfigService,
+    private readonly accountsService: AccountsService,
+    private readonly prismaService: PrismaService,
+    private readonly encryptionService: EncryptionService,
   ) {}
 
   async initClient(accountId: string): Promise<ClobClient> {
@@ -303,9 +304,9 @@ export class ClobService {
 	  await this.prismaService.account.update({
 		where: { id: accountId },
 		data: {
-		  encryptedApiKey: this.encryptCredential(apiCreds.key),
-		  encryptedSecret: this.encryptCredential(apiCreds.secret),
-		  encryptedPassphrase: this.encryptCredential(apiCreds.passphrase),
+		  encryptedApiKey: this.encryptionService.encrypt(apiCreds.key),
+		  encryptedSecret: this.encryptionService.encrypt(apiCreds.secret),
+		  encryptedPassphrase: this.encryptionService.encrypt(apiCreds.passphrase),
 		  apiKeyDerivedAt: new Date(),
 		},
 	  });
@@ -318,9 +319,9 @@ export class ClobService {
 	}
 
 	// Desencriptar credenciais do banco
-	const decryptedApiKey = this.decryptCredential(account.encryptedApiKey);
-	const decryptedSecret = this.decryptCredential(account.encryptedSecret);
-	const decryptedPassphrase = this.decryptCredential(account.encryptedPassphrase);
+	const decryptedApiKey = this.encryptionService.decrypt(account.encryptedApiKey);
+	const decryptedSecret = this.encryptionService.decrypt(account.encryptedSecret);
+	const decryptedPassphrase = this.encryptionService.decrypt(account.encryptedPassphrase);
 
 	return {
 	  apiKey: decryptedApiKey,
@@ -991,59 +992,10 @@ export class ClobService {
   }
 
   private encryptCredential(credential: string): string {
-	const encryptionKey = this.getEncryptionKeyForCredentials();
-	const iv = randomBytes(12);
-
-	const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
-	const aad = Buffer.from('sentinel:clob:api-credential', 'utf8');
-	cipher.setAAD(aad);
-
-	const encrypted = Buffer.concat([
-	  cipher.update(credential, 'utf8'),
-	  cipher.final(),
-	]);
-
-	const authTag = cipher.getAuthTag();
-
-	return [
-	  iv.toString('base64url'),
-	  authTag.toString('base64url'),
-	  encrypted.toString('base64url'),
-	].join('.');
+	return this.encryptionService.encrypt(credential);
   }
 
   private decryptCredential(encryptedPayload: string): string {
-	const encryptionKey = this.getEncryptionKeyForCredentials();
-	const parts = encryptedPayload.split('.');
-
-	if (parts.length !== 3) {
-	  throw new Error('Formato de credencial encriptada invalido.');
-	}
-
-	const iv = Buffer.from(parts[0], 'base64url');
-	const authTag = Buffer.from(parts[1], 'base64url');
-	const encrypted = Buffer.from(parts[2], 'base64url');
-
-	const decipher = createDecipheriv('aes-256-gcm', encryptionKey, iv);
-	const aad = Buffer.from('sentinel:clob:api-credential', 'utf8');
-	decipher.setAAD(aad);
-	decipher.setAuthTag(authTag);
-
-	const decrypted = Buffer.concat([
-	  decipher.update(encrypted),
-	  decipher.final(),
-	]);
-
-	return decrypted.toString('utf8');
-  }
-
-  private getEncryptionKeyForCredentials(): Buffer {
-	const jwtSecret = this.configService.get<string>('auth.jwtSecret');
-
-	if (!jwtSecret) {
-	  throw new Error('JWT secret nao configurado para encriptacao de credenciais API.');
-	}
-
-	return createHash('sha256').update(jwtSecret, 'utf8').digest();
+	return this.encryptionService.decrypt(encryptedPayload);
   }
 }
