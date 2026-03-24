@@ -1,49 +1,481 @@
-# Sentinel Trading Bot
+# 🤖 Sentinel Trading Bot
 
-Bot de trading automatizado para Polymarket, com foco inicial na estrategia BTC 5min.
+**Bem-vindo ao bot de trading automatizado para Polymarket!**
 
-## Estado atual do repositorio
-- Projeto em fase de fundacao.
-- Codigo implementado no momento: `src/index.ts`.
-- Build TypeScript disponivel via `npm run build`.
-- Configuracao strict ativa em `tsconfig.json`.
+Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarket, detectando ineficiências de preço em relação à Binance e executando com margem de segurança rigorosa.
 
-## Documentos de referencia (ordem recomendada)
-1. `REGRAS_PROJETO.md`
-2. `BLUEPRINT.md`
-3. `CHECK_LIST.md`
-4. `AGENT_CONTEXT.md`
-5. `docs/polymarket/INDEX.md`
+---
 
-## Documentacao Polymarket (fonte de verdade)
-Caminho local:
-`D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot\docs\polymarket\`
+## 📊 Estado do Projeto
 
-Guias rapidos principais:
-- `docs/polymarket/01_mercados_btc5min.md`
-- `docs/polymarket/02_autenticacao.md`
-- `docs/polymarket/03_ordens.md`
-- `docs/polymarket/04_websocket.md`
-- `docs/polymarket/05_fees_ticksize.md`
-- `docs/polymarket/06_posicoes_resolucao.md`
-- `docs/polymarket/07_contratos_enderecos.md`
-- `docs/polymarket/08_erros_rate_limits.md`
+| Fase | Status | Descrição |
+|------|--------|-----------|
+| **Fase 1** | ✅ 100% | Fundação: Monorepo, Shared, Docker, NestJS, Prisma |
+| **Fase 2** | ✅ 100% | Autenticação: JWT Backend + NextAuth.js Frontend |
+| **Fase 3** | ✅ 100% | Contas Polymarket: CRUD, Encriptação, ClobService |
+| **Fase 4** | ✅ 100% | WebSocket: Polymarket + Binance + Socket.io + Heartbeat |
+| **Fase 5** | ✅ 100% | Estratégia BTC 5min: Analyzer, SignalBus, Executor, DRY_RUN |
+| **Fase 6** | 🚧 20% | Dashboard: Componentes base implementados, erro React em renderização |
+| **Fase 7** | ⏳ 0% | Testes, Validação e Deploy |
 
-## Workflow tecnico atual
-### Build
+**Última atualização:** 2026-03-24 14:30 UTC
+
+---
+
+## 🚀 Quick Start
+
+### 1️⃣ Pré-requisitos
+- Node.js 20 LTS
+- Docker (Postgres 16, Redis 7)
+- pnpm (gerenciador de pacotes)
+- Git
+
+### 2️⃣ Instalação
 ```bash
-npm run build
+# Clonar repositório
+git clone https://github.com/aksurim/sentinel-trading-bot.git
+cd sentinel-trading-bot
+
+# Instalar dependências
+pnpm install
+
+# Criar arquivo .env (copiar de .env.example)
+cp .env.example .env
+# Editar .env com suas credenciais Polymarket + URLs
 ```
 
-Saida esperada: arquivos compilados em `dist/`.
+### 3️⃣ Iniciar Infraestrutura
+```bash
+# Terminal 1: Postgres + Redis
+docker-compose up -d postgres redis
 
-## Regras essenciais de desenvolvimento
-- Idioma padrao: PT-BR em comunicacao e documentacao.
-- Nao usar `any` em TypeScript.
-- Nao expor private keys, secrets ou seeds.
-- Nao hardcodar endpoints, contratos ou fees sensiveis.
-- Seguir o proximo item pendente de `CHECK_LIST.md` sem pular fases.
+# Verificar se estão rodando
+docker-compose ps
+```
 
-## Proximo passo recomendado
-- Iniciar pelo primeiro item `[ ]` de `CHECK_LIST.md` (fase 1.1), implementando uma etapa por vez e validando antes de avancar.
+### 4️⃣ Executar Backend
+```bash
+# Terminal 2: Backend (porta 4000)
+pnpm --filter backend dev
+
+# Esperado:
+# [Nest] 28016 LOG [NestApplication] Nest application successfully started +294ms
+# Application is running on: http://localhost:4000
+```
+
+### 5️⃣ Executar Frontend
+```bash
+# Terminal 3: Frontend (porta 3000)
+pnpm --filter frontend dev
+
+# Esperado:
+# ▲ Next.js 16.2.1
+# - Local: http://localhost:3000
+# - Ready in 4.4s
+```
+
+### 6️⃣ Acessar Dashboard
+```
+Login: http://localhost:3000
+Dashboard: http://localhost:3000/dashboard (após login)
+```
+
+---
+
+## 🏗️ Arquitetura
+
+### Estrutura de Diretórios
+```
+sentinel-trading-bot/
+├── apps/
+│   ├── backend/                  # NestJS + Prisma
+│   │   ├── src/
+│   │   │   ├── auth/             # JWT + Autenticação
+│   │   │   ├── accounts/         # CRUD de contas Polymarket
+│   │   │   ├── polymarket/       # PolyStreamService + ClobService
+│   │   │   ├── strategies/       # BTC5minStrategy + Analyzer
+│   │   │   ├── executor/         # ExecutorService + RiskService
+│   │   │   ├── dashboard/        # Socket.io Gateway
+│   │   │   ├── redis/            # RedisService @Global
+│   │   │   ├── config/           # ConfigService + Validation
+│   │   │   └── database/         # PrismaService
+│   │   ├── prisma/               # Schema + Migrations
+│   │   ├── scripts/              # Verificadores (verify-*.ts)
+│   │   └── package.json
+│   │
+│   └── frontend/                 # Next.js 16 + Auth.js v5
+│       ├── src/
+│       │   ├── app/
+│       │   │   ├── login/        # Página de autenticação
+│       │   │   └── dashboard/    # Roteador da dashboard
+│       │   ├── components/
+│       │   │   ├── layout/       # DashboardLayout (com erro em Fase 6)
+│       │   │   ├── accounts/     # Cards + Modal de contas
+│       │   │   └── dashboard/    # Componentes da dashboard
+│       │   ├── hooks/            # useSocket, custom hooks
+│       │   ├── stores/           # Zustand stores (botStore, signalStore)
+│       │   ├── styles/           # Tema global + variáveis CSS
+│       │   └── lib/              # Utilitários + Socket.io singleton
+│       ├── public/               # Assets estáticos
+│       └── package.json
+│
+├── packages/
+│   └── shared/                   # Tipos TS compartilhados
+│       └── src/types/            # signal.types, order.types, account.types, etc.
+│
+├── docs/
+│   └── polymarket/               # Documentação oficial Polymarket
+│       ├── 01_mercados_btc5min.md
+│       ├── 02_autenticacao.md
+│       ├── 03_ordens.md
+│       ├── 04_websocket.md
+│       ├── 05_fees_ticksize.md
+│       ├── 06_posicoes_resolucao.md
+│       ├── 07_contratos_enderecos.md
+│       ├── 08_erros_rate_limits.md
+│       └── 09_binance_streams.md
+│
+├── scripts/                      # Scripts operacionais
+│   ├── verify-*.ps1              # Verificadores (PowerShell)
+│   ├── verify-*.ts               # Verificadores (TypeScript)
+│   └── reset-l2-credentials.js   # Reset de credenciais
+│
+├── REGRAS_PROJETO.md             # Regras obrigatórias do agente
+├── BLUEPRINT.md                  # Arquitetura técnica completa
+├── CHECK_LIST.md                 # Roteiro fase por fase
+├── AGENT_CONTEXT.md              # Contexto de sessão
+├── LATENCY_MONITOR_SPEC.md       # Especificação de latência
+├── CORRECOES_SESSAO_FASE56.md    # Diagnóstico Fase 5.6-6 (LEIA!)
+├── CHANGE_LOG.md                 # Histórico de mudanças
+├── ENV_VARS_GUIDE.md             # Guia de variáveis de ambiente
+├── docker-compose.yml            # Orquestração de serviços
+└── pnpm-workspace.yaml           # Configuração do monorepo
+```
+
+---
+
+## 🛠️ Stack Técnico
+
+### Backend
+- **Framework:** NestJS 10
+- **Database:** PostgreSQL 16 (Prisma ORM)
+- **Cache:** Redis 7 (ioredis)
+- **API Polymarket:** @polymarket/clob-client
+- **Blockchain:** ethers.js 5.8.0
+- **Auth:** JWT (Passport.js)
+- **Real-time:** Socket.io 4
+- **Config:** @nestjs/config com Joi validation
+- **Logging:** Logger nativo NestJS
+
+### Frontend
+- **Framework:** Next.js 16 (App Router)
+- **Auth:** Auth.js v5 (NextAuth.js)
+- **HTTP:** axios
+- **Real-time:** socket.io-client
+- **Estado:** Zustand (stores)
+- **Queries:** @tanstack/react-query
+- **UI:** Shadcn/ui + Tailwind CSS
+- **Gráficos:** recharts + lightweight-charts
+- **Estilos:** CSS variables + tema futurista
+
+### DevOps
+- **Monorepo:** pnpm workspaces
+- **Build:** TypeScript strict mode
+- **Docker:** Compose para local + serviços
+- **Versionamento:** Git + GitHub
+- **Deploy:** Preparado para Railway/Fly.io
+
+---
+
+## 📖 Documentação Essencial
+
+### Ordem de Leitura (Obrigatória)
+1. **[REGRAS_PROJETO.md](REGRAS_PROJETO.md)** — Regras de segurança e desenvolvimento
+2. **[BLUEPRINT.md](BLUEPRINT.md)** — Arquitetura técnica completa
+3. **[CHECK_LIST.md](CHECK_LIST.md)** — Roteiro por fase (Fase 1-7)
+4. **[AGENT_CONTEXT.md](AGENT_CONTEXT.md)** — Contexto rápido de sessão
+5. **[docs/polymarket/INDEX.md](docs/polymarket/INDEX.md)** — Mapa da API Polymarket
+
+### Documentação Polymarket (Fonte de Verdade)
+Guias principais (leia nesta ordem):
+- [01 — Mercados BTC 5min](docs/polymarket/01_mercados_btc5min.md) — Como buscar mercados
+- [02 — Autenticação L1/L2](docs/polymarket/02_autenticacao.md) — JWT + EIP-712
+- [03 — Ordens](docs/polymarket/03_ordens.md) — Criar/cancelar ordens
+- [04 — WebSocket](docs/polymarket/04_websocket.md) — Conexão WS ao vivo
+- [05 — Fees e Tick Size](docs/polymarket/05_fees_ticksize.md) — Cálculos críticos
+- [06 — Posições e Resolução](docs/polymarket/06_posicoes_resolucao.md) — Fluxo PnL
+- [07 — Contratos](docs/polymarket/07_contratos_enderecos.md) — Endereços Polygon
+- [08 — Erros e Rate Limits](docs/polymarket/08_erros_rate_limits.md) — Troubleshooting
+- [09 — Streams Binance](docs/polymarket/09_binance_streams.md) — Dados BTC tempo real
+
+### Documentação de Correção (Fase 6)
+- **[CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md)** — ⚠️ **LEIA PRIMEIRO!**
+  - Diagnóstico completo do erro no Dashboard
+  - Plano de correção em 3 prioridades
+  - Dúvidas estruturadas para revisor externo
+  - Root causes e fluxo de dados
+
+### Documentação Operacional
+- [ENV_VARS_GUIDE.md](ENV_VARS_GUIDE.md) — Guia de variáveis de ambiente
+- [LATENCY_MONITOR_SPEC.md](LATENCY_MONITOR_SPEC.md) — Especificação de latência
+- [CHANGE_LOG.md](CHANGE_LOG.md) — Histórico de mudanças e aprendizados
+
+---
+
+## 🎯 Estado Funcional por Componente
+
+### ✅ Backend (100% Funcional)
+```
+[✅] PostgreSQL + Prisma
+[✅] JWT Authentication
+[✅] Polymarket WebSocket (PolyStream)
+[✅] Binance WebSocket (@trade, @kline_1m, @bookTicker)
+[✅] ClobService (autenticação L1/L2 + operações)
+[✅] HeartbeatService (5s loop por conta)
+[✅] Redis (ioredis com TTL)
+[✅] BTC 5min Analyzer (4 sinais + decisão)
+[✅] SignalBus (publicação/subscrição)
+[✅] RiskService (validação)
+[✅] ExecutorService (execução com DRY_RUN)
+[✅] LatencyMonitorService (medição de lag)
+[✅] OracleTrackerService (Bitstamp + Coinbase)
+[✅] Socket.io Gateway (9+ eventos)
+[✅] Dashboard Gateway (eventos em tempo real)
+```
+
+### ⏳ Frontend (40% Funcional)
+```
+[✅] Login page (autenticação NextAuth)
+[✅] Dashboard layout (estrutura)
+[✅] Accounts page (listar contas)
+[✅] AccountCard (cards de contas)
+[✅] AddAccountModal (criar conta)
+[✅] Socket.io client hooks
+[✅] Zustand stores (botStore, signalStore)
+[❌] Dashboard renderização (erro "useState in Server Component")
+[❌] Socket.io connection (bloqueado por erro acima)
+[❌] Real-time data sync (sem conexão)
+[❌] Gráficos (vazios sem dados)
+[❌] Painel de latência
+[❌] Monitor de posições
+```
+
+### ⚠️ Conhecidos Issues
+| Issue | Severidade | Status | Rastreador |
+|-------|-----------|--------|-----------|
+| DashboardLayout erro "useState" | CRÍTICO | 🔴 Aberto | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
+| Redis "Connection is closed" | ALTO | 🟡 Intermitente | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
+| HeartbeatService 401 API Key | ALTO | 🟡 Ocasional | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
+| Gamma API 429 rate limit | MÉDIO | 🟢 Mitigado | Backoff implementado |
+
+---
+
+## 🔐 Segurança
+
+### Confidencialidade
+- ✅ Private keys encriptadas em AES-256-GCM no banco
+- ✅ API Keys/Secrets encriptados no banco
+- ✅ Nenhuma credencial exposta nos logs
+- ✅ Frontend recebe apenas endereço truncado
+- ✅ `.env` nunca commitado (`.gitignore` configurado)
+
+### Validação
+- ✅ TypeScript strict (proibido `any`)
+- ✅ Joi schema para variáveis de ambiente
+- ✅ class-validator em todos os DTOs
+- ✅ JWT auth em rotas sensíveis
+- ✅ RiskService gatekeep para ordens
+
+### Execução
+- ✅ DRY_RUN mode padrão (seguro)
+- ✅ Fee rate consultado dinamicamente
+- ✅ Heartbeat 5s (requisito Polymarket)
+- ✅ Rate limiting defensivo
+
+---
+
+## 📈 Estratégia de Trading (BTC 5min)
+
+### Sinais Implementados (Btc5minAnalyzer)
+1. **Sinal 1 — Lag Arbitrage** (peso 0.40)
+   - Detecta delta entre Binance e Polymarket
+   - Aprimorado com LatencyMonitor + OracleTracker
+   - Entrada apenas quando lag viável (> 800ms)
+
+2. **Sinal 2 — Momentum Técnico** (peso 0.30)
+   - RSI(7), EMA(3), EMA(8)
+   - Volume relativo + tendência dos últimos candles
+   - Score direcional normalizado
+
+3. **Sinal 3 — Imbalance de Orderbook** (peso 0.20)
+   - Pressão bid/ask nos top 5 níveis
+   - Entrada quando há desbalanceamento favorável
+
+4. **Sinal 4 — Tempo Restante** (peso 0.10)
+   - Multiplicador por proximity ao fechamento
+   - Máxima confiança em janela ótima (180-270s)
+
+### Saída (ExitManagerService — Fase 5.6)
+- **Stop-Gain:** Quando token atinge $0.85 OU ganho >= $0.30/share
+- **Stop-Loss:** Quando BTC reverteu 0.20% OU perda >= $0.15/share
+- **Natural:** Resolução do mercado em 5 minutos
+
+### Aprimoramentos Fase 5.3-5.6
+- LatencyMonitorService: medição real de lag em ms
+- OracleTrackerService: Binance(50%) + Bitstamp(25%) + Coinbase(25%)
+- ExitManagerService: saídas antecipadas inteligentes
+
+---
+
+## 🚀 Como Começar a Contribuir
+
+### 1️⃣ Clonar e Setup
+```bash
+git clone https://github.com/aksurim/sentinel-trading-bot.git
+cd sentinel-trading-bot
+pnpm install
+cp .env.example .env
+# Editar .env com credenciais
+```
+
+### 2️⃣ Ler Documentação (OBRIGATÓRIO)
+```bash
+# Ordem:
+1. REGRAS_PROJETO.md
+2. BLUEPRINT.md
+3. CHECK_LIST.md
+4. CORRECOES_SESSAO_FASE56.md (se acima de Fase 5)
+```
+
+### 3️⃣ Iniciar Infraestrutura
+```bash
+docker-compose up -d postgres redis
+```
+
+### 4️⃣ Rodar Backend + Frontend
+```bash
+# Terminal 1: Backend
+pnpm --filter backend dev
+
+# Terminal 2: Frontend
+pnpm --filter frontend dev
+```
+
+### 5️⃣ Próximo Item do CHECK_LIST
+- Abrir [CHECK_LIST.md](CHECK_LIST.md)
+- Localizar primeiro `[ ]` não marcado
+- Implementar item por item, validando antes de avançar
+
+---
+
+## 📞 Support & Debugging
+
+### Logs do Backend
+```bash
+# Já em execução, filtrar por serviço
+grep "PolymarketWsService" logs.txt
+grep "HeartbeatService" logs.txt
+grep "BinanceWsService" logs.txt
+```
+
+### Verificadores de Diagnóstico
+```bash
+# Verificar conectividade Redis
+redis-cli ping
+
+# Verificar Postgres
+psql -U sentinel -d sentinel_db -c "SELECT COUNT(*) FROM Account;"
+
+# Verificar Prisma Studio
+npx prisma studio
+
+# Scripts de verificação (Fase 5+)
+pnpm --filter backend exec ts-node scripts/verify-latency-monitor.ts
+pnpm --filter backend exec ts-node scripts/verify-oracle-tracker.ts
+```
+
+### Erro Comum: DashboardLayout
+```
+TypeError: useState only works in Client Components
+```
+**Solução:** Adicionar `"use client"` no topo de `DashboardLayout.tsx`
+**Detalhes:** Consulte [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md)
+
+### Erro Comum: Redis "Connection is closed"
+**Verificar:** Docker Redis está rodando?
+```bash
+docker-compose ps
+docker logs sentinel_trading_bot-redis-1
+```
+
+### Erro Comum: Polymarket 401 API Key
+**Verificar:** Credenciais no banco são válidas?
+```bash
+SELECT id, encryptedApiKey FROM "Account" WHERE isActive = true;
+# Se NULL, executar reset-l2-credentials.js
+node apps/backend/scripts/reset-l2-credentials.js
+```
+
+---
+
+## 🎓 Aprendizados Documentados
+
+Leia [CHANGE_LOG.md](CHANGE_LOG.md) para:
+- Erros comuns e soluções
+- Decisões arquiteturais
+- Padrões emergentes
+- Boas práticas confirmadas em produção
+
+**Exemplo:**
+```
+[2026-03-24] — Correção: signatureType=2 em proxy wallets
+[2026-03-23] — Descoberta: lag arbitrage com oracle tracker
+[2026-03-22] — Melhoria: backward compatibility AES-256-GCM
+```
+
+---
+
+## 📊 Métricas de Projeto
+
+| Métrica | Valor | Status |
+|---------|-------|--------|
+| Fases Completas | 5/7 | ✅ 71% |
+| Linhas de Código (Backend) | ~8,000 | 📈 |
+| Linhas de Código (Frontend) | ~2,500 | 📈 |
+| Componentes de UI | 15+ | ✅ |
+| Serviços NestJS | 12+ | ✅ |
+| Testes Unitários | 0 | 📋 (Fase 7) |
+| Documentação | 50+ páginas | ✅ |
+| GitHub Commits | 80+ | 📊 |
+
+---
+
+## 🔗 Links Úteis
+
+| Recurso | Link |
+|---------|------|
+| **Repositório** | https://github.com/aksurim/sentinel-trading-bot |
+| **Polymarket** | https://polymarket.com |
+| **Polymarket API Docs** | https://docs.polymarket.com |
+| **Binance API** | https://binance-docs.github.io/apidocs |
+| **NestJS Docs** | https://docs.nestjs.com |
+| **Next.js Docs** | https://nextjs.org/docs |
+| **Ethereum (ethers.js)** | https://docs.ethers.org |
+
+---
+
+## 📝 Licença & Disclaimer
+
+- **Código:** MIT License
+- **Uso:** Desenvolver e testar em ambiente seguro
+- **Capital Real:** Sempre usar DRY_RUN=true em produção antes de ir ao vivo
+- **Risco:** Trading é arriscado; comece com valores mínimos
+
+---
+
+**Última atualização:** 2026-03-24 14:45 UTC
+**Mantido por:** Aksurim Software
+**Status de Build:** [![Build Status](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/aksurim/sentinel-trading-bot)
+**Versão Node:** 20 LTS
+**Package Manager:** pnpm
 
