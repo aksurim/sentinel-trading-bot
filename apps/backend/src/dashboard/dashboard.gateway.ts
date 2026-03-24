@@ -55,6 +55,16 @@ interface PositionUpdatePayload {
   closedAt: string | null;
 }
 
+interface PositionEarlyExitPayload {
+  accountId: string;
+  positionId: string;
+  exitReason: 'STOP_GAIN' | 'STOP_LOSS' | 'BTC_REVERSAL';
+  entryPrice: number;
+  exitPrice: number;
+  pnl: number;
+  updatedAt: number;
+}
+
 interface BotLogPayload {
   id: string;
   accountId: string | null;
@@ -70,6 +80,7 @@ const BTC_PRICE_EVENT = 'btc:price';
 const SIGNAL_NEW_EVENT = 'signal:new';
 const SIGNAL_EXECUTED_EVENT = 'signal:executed';
 const POSITION_UPDATE_EVENT = 'position:update';
+const POSITION_EARLY_EXIT_EVENT = 'position:early_exit';
 const BOT_LOG_EVENT = 'bot:log';
 
 @Injectable()
@@ -223,6 +234,11 @@ export class DashboardGateway
   emitPositionUpdate(payload: PositionUpdatePayload): void {
     const room = this.getAccountRoom(payload.accountId);
     this.server.to(room).emit(POSITION_UPDATE_EVENT, payload);
+  }
+
+  emitPositionEarlyExit(payload: PositionEarlyExitPayload): void {
+    const room = this.getAccountRoom(payload.accountId);
+    this.server.to(room).emit(POSITION_EARLY_EXIT_EVENT, payload);
   }
 
   private async broadcastHeartbeatStatus(): Promise<void> {

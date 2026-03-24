@@ -321,13 +321,15 @@
 ### 5.6 — ExitManagerService (NOVO — saída antecipada inteligente)
 - [x] Criar `src/strategies/btc5min/exit-manager.service.ts`
 - [x] Loop a cada 500ms por posição aberta
-- [ ] STOP-GAIN: token >= $0.85 OU ganho >= $0.30/share → vender com FAK
-- [ ] STOP-LOSS: BTC reverteu 0.20% na Binance → vender com FAK
-- [ ] STOP-LOSS: perda >= $0.15/share → vender com FAK
-- [ ] NÃO sair se < 60 segundos restantes (deixar resolver)
+- [x] STOP-GAIN: token >= $0.85 OU ganho >= $0.30/share → vender com FAK
+- [x] STOP-LOSS: BTC reverteu 0.20% na Binance → vender com FAK
+- [x] STOP-LOSS: perda >= $0.15/share → vender com FAK
+- [x] NÃO sair se < 60 segundos restantes (deixar resolver)
 - [ ] Toda saída passa pelo RiskService antes de executar
+  - ⏸️ Dependente da Fase 5.11 (RiskService) para validação real antes da ordem
 - [ ] Registrar exitType, exitPrice, exitedAt no banco (migration necessária)
-- [ ] Emitir `position:early_exit` via DashboardGateway
+  - ⏸️ Dependente da Fase 5.8 (novos campos em Position)
+- [x] Emitir `position:early_exit` via DashboardGateway
 - [ ] **Verificar:** com DRY_RUN=true, log mostra "would exit" sem executar ordem
 
 ### 5.7 — Filtro de preço do token (Late Entry Filter)

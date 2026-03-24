@@ -125,6 +125,22 @@ export class Btc5minAnalyzer {
       this.calculateSignal3(marketContext.yesTokenId),
     ]);
 
+    // ===== VERIFICAÇÃO CRÍTICA: Signal1 é forçadamente crítico =====
+    // Se signal1 retorna SKIP (ex: lag:viable=false), análise DEVE retornar SKIP
+    // mesmo que outros sinais sejam favoráveis
+    if (signal1.direction === 'SKIP') {
+      return {
+        direction: 'SKIP',
+        confidence: 0,
+        signals: {
+          lagArbitrage: signal1,
+          momentumTecnico: signal2,
+          orderbookImbalance: signal3,
+          tempoRestante: signal4,
+        },
+      };
+    }
+
     const directionalSignals = [
       { signal: signal1, weight: Btc5minAnalyzer.SIGNAL_1_WEIGHT },
       { signal: signal2, weight: Btc5minAnalyzer.SIGNAL_2_WEIGHT },

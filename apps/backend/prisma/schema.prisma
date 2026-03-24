@@ -21,9 +21,10 @@ model Account {
   isActive              Boolean           @default(true)
   createdAt             DateTime          @default(now())
 
-  positions  Position[]
-  trades     Trade[]
-  strategies AccountStrategy[]
+  positions    Position[]
+  trades       Trade[]
+  strategies   AccountStrategy[]
+  exitConfig   ExitConfig?
 }
 
 model AccountStrategy {
@@ -47,6 +48,16 @@ model Position {
   pnl        Decimal?
   openedAt   DateTime  @default(now())
   closedAt   DateTime?
+
+  // Latency e Exit Manager
+  entryLagMs         Int?      // lag em ms no momento da entrada
+  exitType           String?   // "RESOLVED" | "EARLY_STOP_GAIN" | "EARLY_STOP_LOSS" | "EARLY_BTC_REVERSAL"
+  exitPrice          Decimal?  // preço do token na saída antecipada
+  exitedAt           DateTime? // quando saiu antecipadamente
+  btcPriceAtEntry    Decimal?  // preço BTC (Binance) no momento da entrada
+  btcPriceAtExit     Decimal?  // preço BTC (Binance) no momento da saída
+  oracleEstimated    Decimal?  // preço estimado do Chainlink na entrada
+
   account    Account   @relation(fields: [accountId], references: [id])
 }
 
@@ -72,5 +83,27 @@ model BotLog {
   message   String
   metadata  Json?
   createdAt DateTime @default(now())
+}
+
+model ExitConfig {
+  id                    String    @id @default(cuid())
+  accountId             String    @unique
+
+  // STOP GAIN
+  stopGainTokenPrice    Float     @default(0.85)   // USD
+  stopGainPerShare      Float     @default(0.30)   // USD
+
+  // STOP LOSS
+  stopLossBtcReversion  Float     @default(0.20)   // % (0.20 = 0.20%)
+  stopLossPerShare      Float     @default(0.15)   // USD
+
+  // REGRAS
+  minTimeBeforeExit     Int       @default(60)     // segundos
+
+  // AUDITORIA
+  updatedAt             DateTime  @updatedAt
+  updatedBy             String?   // usuário que editou
+
+  account               Account   @relation(fields: [accountId], references: [id])
 }
 
