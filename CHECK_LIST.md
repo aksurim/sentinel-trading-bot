@@ -325,12 +325,10 @@
 - [x] STOP-LOSS: BTC reverteu 0.20% na Binance → vender com FAK
 - [x] STOP-LOSS: perda >= $0.15/share → vender com FAK
 - [x] NÃO sair se < 60 segundos restantes (deixar resolver)
-- [ ] Toda saída passa pelo RiskService antes de executar
-  - ⏸️ Dependente da Fase 5.11 (RiskService) para validação real antes da ordem
-- [ ] Registrar exitType, exitPrice, exitedAt no banco (migration necessária)
-  - ⏸️ Dependente da Fase 5.8 (novos campos em Position)
+- [x] Toda saída passa pelo RiskService antes de executar
+- [x] Registrar exitType, exitPrice, exitedAt no banco
 - [x] Emitir `position:early_exit` via DashboardGateway
-- [ ] **Verificar:** com DRY_RUN=true, log mostra "would exit" sem executar ordem
+- [x] **Verificar:** com DRY_RUN=true, log mostra "would exit" sem executar ordem
 
 ### 5.7 — Filtro de preço do token (Late Entry Filter)
 - [ ] Em `btc5min.strategy.ts`, adicionar `aplicarFiltroPrecoToken()`

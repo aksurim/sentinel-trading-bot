@@ -1,10 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { ExitConfigService } from './exit-config.service';
 import { RedisService } from '../../redis/redis.service';
 import { DashboardGateway } from '../../dashboard/dashboard.gateway';
 import { ClobService } from '../../polymarket/clob.service';
+import { RiskService } from '../../executor/risk.service';
 import { PolymarketWsService } from '../../polymarket/websocket.service';
 import { Position } from '@prisma/client';
 import { OrderType } from '@polymarket/clob-client';
@@ -52,6 +54,8 @@ export class ExitManagerService {
     private readonly redis: RedisService,
     private readonly dashboard: DashboardGateway,
     private readonly clobService: ClobService,
+    private readonly riskService: RiskService,
+    private readonly configService: ConfigService,
     private readonly polymarketWsService: PolymarketWsService,
   ) {}
 
@@ -198,13 +202,19 @@ export class ExitManagerService {
         return;
       }
 
-      // 4. Atualizar posição no banco
+      // 4. Atualizar posição no banco com detalhes de saída
       await this.prisma.position.update({
         where: { id: position.id },
         data: {
           status: 'CLOSED',
           closedAt: new Date(),
           pnl: pnl,
+          exitType: exitReason,
+          exitPrice: new (require('decimal.js'))(exitPrice.toString()),
+          exitedAt: new Date(),
+          btcPriceAtExit: new (require('decimal.js'))(
+            (await this.redis.get('btc:price:live')) || '0'
+          ),
         },
       });
 
@@ -324,15 +334,34 @@ export class ExitManagerService {
   }
 
   private async validateWithRiskService(position: Position, exitReason: ExitReason): Promise<boolean> {
-    // Fase 5.11: integrar RiskService real. Ate la, em modo real bloqueamos a saida por seguranca.
-    if (process.env.DRY_RUN === 'true') {
-      return true;
-    }
+    try {
+      // Criar um pseudo-sinal para validação (exit é essencialmente um sinal)
+      const exitSignal = {
+        id: `exit-${position.id}`,
+        strategyId: 'EXIT_MANAGER',
+        accountId: position.accountId,
+        marketId: position.marketId,
+        tokenId: position.tokenId,
+        side: 'SELL' as const,
+        strength: 1.0, // Saída sempre tem força máxima
+        expiresAt: Date.now() + 60000, // 1 minuto de validade
+      };
 
-    this.logger.warn(
-      `[${position.id}] Exit ${exitReason} bloqueado: RiskService ainda nao implementado (fase 5.11).`,
-    );
-    return false;
+      // Validar com RiskService
+      const validation = await this.riskService.validate(exitSignal as any);
+
+      if (!validation.approved) {
+        this.logger.warn(
+          `[${position.id}] Saída ${exitReason} rejeitada pelo RiskService: ${validation.reason}`
+        );
+        return false;
+      }
+
+      return true;
+    } catch (error) {
+      this.logger.error(`Erro ao validar saída com RiskService: ${error.message}`);
+      return false;
+    }
   }
 
   private toBaseUnitsString(amount: number): string {
