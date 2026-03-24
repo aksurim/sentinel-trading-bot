@@ -114,11 +114,46 @@ function mapReadinessBadge(status: TradingReadinessResponse['status']): Readines
 
 export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isTogglingActive, setIsTogglingActive] = useState(false);
   const [allowanceSide, setAllowanceSide] = useState<'BUY' | 'SELL'>('BUY');
   const [allowanceScope, setAllowanceScope] = useState<'EXATO' | 'MAX'>('MAX');
   const [allowanceSubstatus, setAllowanceSubstatus] = useState<AllowanceSubstatus>(null);
+  const [currentIsActive, setCurrentIsActive] = useState(card.isActive);
   const [currentBalance, setCurrentBalance] = useState(card.balance);
   const [currentReadiness, setCurrentReadiness] = useState(card.readiness);
+
+  async function handleToggleActive(): Promise<void> {
+    if (!backendToken) {
+      toast.error('Sessao invalida. Faca login novamente.');
+      return;
+    }
+
+    try {
+      setIsTogglingActive(true);
+
+      const response = await fetch(`${backendUrl}/accounts/${card.id}/toggle-active`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${backendToken}`,
+        },
+      });
+
+      if (!response.ok) {
+        const errorBody = (await response.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(errorBody?.message ?? 'Falha ao alternar status da conta.');
+      }
+
+      const payload = (await response.json()) as { isActive: boolean };
+      setCurrentIsActive(payload.isActive);
+      toast.success(payload.isActive ? 'Conta ativada com sucesso.' : 'Conta desativada com sucesso.');
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Falha ao alternar status da conta.';
+      toast.error(message);
+    } finally {
+      setIsTogglingActive(false);
+    }
+  }
 
   async function handleConfirmAllowance(): Promise<void> {
     if (!backendToken) {
@@ -226,7 +261,9 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
         </div>
         <div className="flex items-center justify-between">
           <dt className="text-[color:var(--text-secondary)]">Toggle</dt>
-          <dd className={card.isActive ? 'text-green-400' : 'text-red-400'}>{card.isActive ? 'ON' : 'OFF'}</dd>
+          <dd className={currentIsActive ? 'text-green-400' : 'text-red-400'}>
+            {currentIsActive ? 'ON' : 'OFF'}
+          </dd>
         </div>
       </dl>
 
@@ -237,82 +274,93 @@ export function AccountCard({ card, backendUrl, backendToken }: AccountCardProps
       ) : null}
 
       <div className="mt-4">
-        <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-          <DialogTrigger asChild>
-            <Button type="button" variant="outline" className="w-full">
-              Liberar allowance
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="border border-[color:var(--border)] bg-[color:var(--bg-secondary)] text-[color:var(--text-primary)] sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Confirmar liberacao de allowance</DialogTitle>
-              <DialogDescription className="text-[color:var(--text-secondary)]">
-                Revise os parametros abaixo antes de seguir. Ao confirmar, o card envia para o
-                backend e atualiza o status sem recarregar a pagina.
-              </DialogDescription>
-            </DialogHeader>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button
+            type="button"
+            variant={currentIsActive ? 'destructive' : 'default'}
+            onClick={handleToggleActive}
+            disabled={isTogglingActive}
+          >
+            {isTogglingActive ? 'Atualizando...' : currentIsActive ? 'Desativar conta' : 'Ativar conta'}
+          </Button>
 
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <p className="text-xs uppercase tracking-wide text-[color:var(--text-secondary)]">side</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant={allowanceSide === 'BUY' ? 'default' : 'outline'}
-                    onClick={() => setAllowanceSide('BUY')}
-                  >
-                    BUY
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={allowanceSide === 'SELL' ? 'default' : 'outline'}
-                    onClick={() => setAllowanceSide('SELL')}
-                  >
-                    SELL
-                  </Button>
+          <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+            <DialogTrigger asChild>
+              <Button type="button" variant="outline" className="w-full">
+                Liberar allowance
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="border border-[color:var(--border)] bg-[color:var(--bg-secondary)] text-[color:var(--text-primary)] sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Confirmar liberacao de allowance</DialogTitle>
+                <DialogDescription className="text-[color:var(--text-secondary)]">
+                  Revise os parametros abaixo antes de seguir. Ao confirmar, o card envia para o
+                  backend e atualiza o status sem recarregar a pagina.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <p className="text-xs uppercase tracking-wide text-[color:var(--text-secondary)]">side</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={allowanceSide === 'BUY' ? 'default' : 'outline'}
+                      onClick={() => setAllowanceSide('BUY')}
+                    >
+                      BUY
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={allowanceSide === 'SELL' ? 'default' : 'outline'}
+                      onClick={() => setAllowanceSide('SELL')}
+                    >
+                      SELL
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs uppercase tracking-wide text-[color:var(--text-secondary)]">scope</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={allowanceScope === 'EXATO' ? 'default' : 'outline'}
+                      onClick={() => setAllowanceScope('EXATO')}
+                    >
+                      EXATO
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={allowanceScope === 'MAX' ? 'default' : 'outline'}
+                      onClick={() => setAllowanceScope('MAX')}
+                    >
+                      MAX
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="rounded-md border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                  Aviso de risco: liberar allowance permite que o protocolo movimente ativos da conta
+                  dentro das regras da operacao. Confirme apenas se voce entende o impacto.
+                </div>
+
+                <div className="rounded-md border border-[color:var(--border)] bg-[color:var(--bg-primary)] px-3 py-2 text-xs text-[color:var(--text-secondary)]">
+                  Selecionado: side=<strong>{allowanceSide}</strong>, scope=<strong>{allowanceScope}</strong>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs uppercase tracking-wide text-[color:var(--text-secondary)]">scope</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    type="button"
-                    variant={allowanceScope === 'EXATO' ? 'default' : 'outline'}
-                    onClick={() => setAllowanceScope('EXATO')}
-                  >
-                    EXATO
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={allowanceScope === 'MAX' ? 'default' : 'outline'}
-                    onClick={() => setAllowanceScope('MAX')}
-                  >
-                    MAX
-                  </Button>
-                </div>
-              </div>
-
-              <div className="rounded-md border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                Aviso de risco: liberar allowance permite que o protocolo movimente ativos da conta
-                dentro das regras da operacao. Confirme apenas se voce entende o impacto.
-              </div>
-
-              <div className="rounded-md border border-[color:var(--border)] bg-[color:var(--bg-primary)] px-3 py-2 text-xs text-[color:var(--text-secondary)]">
-                Selecionado: side=<strong>{allowanceSide}</strong>, scope=<strong>{allowanceScope}</strong>
-              </div>
-            </div>
-
-            <DialogFooter className="bg-transparent p-0 pt-2">
-              <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="button" onClick={handleConfirmAllowance}>
-                Confirmar
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+              <DialogFooter className="bg-transparent p-0 pt-2">
+                <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="button" onClick={handleConfirmAllowance}>
+                  Confirmar
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
     </article>
   );

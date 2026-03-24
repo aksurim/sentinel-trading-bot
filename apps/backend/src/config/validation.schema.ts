@@ -51,5 +51,11 @@ export const validationSchema = Joi.object({
   MAX_OPEN_POSITIONS: Joi.number().integer().positive().required(),
   BTC5MIN_MIN_CONFIDENCE: Joi.number().min(0).max(1).required(),
   ARB_MIN_PROFIT_PCT: Joi.number().min(0).required(),
+
+  LATENCY_LOOP_INTERVAL_MS: Joi.number().integer().min(500).default(2000),
+  LATENCY_MIN_DIVERGENCE_PCT: Joi.number().positive().default(0.1),
+  LATENCY_MIN_VIABLE_MS: Joi.number().integer().min(100).default(800),
+  LATENCY_EXECUTION_TIME_MS: Joi.number().integer().min(1).default(200),
+  LATENCY_HISTORY_SIZE: Joi.number().integer().min(10).max(500).default(100),
 });
 

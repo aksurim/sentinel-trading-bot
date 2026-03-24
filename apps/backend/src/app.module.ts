@@ -12,6 +12,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { ExecutorModule } from './executor/executor.module';
 import { PolymarketModule } from './polymarket/polymarket.module';
 import { RedisModule } from './redis/redis.module';
+import { StrategiesModule } from './strategies/strategies.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { RedisModule } from './redis/redis.module';
     PolymarketModule,
     DatabaseModule,
     RedisModule,
+    StrategiesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

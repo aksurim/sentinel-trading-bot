@@ -40,6 +40,8 @@ export class AccountsService {
   ) {}
 
   async create(input: CreateAccountInput): Promise<AccountPublicView> {
+    const normalizedWalletAddress = input.walletAddress.toLowerCase();
+
     // Derivar signerAddress automaticamente da privateKey
     const signer = new Wallet(input.privateKey);
     const signerAddress = signer.address.toLowerCase();
@@ -50,10 +52,42 @@ export class AccountsService {
     const encryptedSecret = this.encryptionService.encrypt(input.secret);
     const encryptedPassphrase = this.encryptionService.encrypt(input.passphrase);
 
+    const existingAccount = await this.prismaService.account.findUnique({
+      where: { walletAddress: normalizedWalletAddress },
+      select: { id: true },
+    });
+
+    if (existingAccount) {
+      return this.prismaService.account.update({
+        where: { id: existingAccount.id },
+        data: {
+          name: input.name,
+          walletAddress: normalizedWalletAddress,
+          signerAddress,
+          signatureType: input.signatureType,
+          encryptedKey,
+          encryptedApiKey,
+          encryptedSecret,
+          encryptedPassphrase,
+          apiKeyDerivedAt: new Date(),
+          isActive: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          walletAddress: true,
+          signerAddress: true,
+          signatureType: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
+    }
+
     return this.prismaService.account.create({
       data: {
         name: input.name,
-        walletAddress: input.walletAddress,
+        walletAddress: normalizedWalletAddress,
         signerAddress,
         signatureType: input.signatureType,
         encryptedKey,

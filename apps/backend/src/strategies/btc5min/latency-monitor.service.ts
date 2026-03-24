@@ -1,0 +1,546 @@
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ClobService } from '../../polymarket/clob.service';
+import { RedisService } from '../../redis/redis.service';
+
+interface GammaEventLike {
+  slug?: string;
+  markets?: GammaMarketLike[];
+}
+
+interface GammaMarketLike {
+  id?: string;
+  slug?: string;
+  question?: string;
+  clobTokenIds?: string;
+  outcomes?: string;
+  endDate?: string;
+  active?: boolean;
+  closed?: boolean;
+}
+
+interface ActiveLatencyMarket {
+  marketId: string;
+  marketSlug: string;
+  yesTokenId: string;
+  endsAt: string;
+}
+
+interface LagSamplePoint {
+  binancePrice: number;
+  midpoint: number;
+  timestampMs: number;
+}
+
+export interface LatencyMeasurement {
+  binanceTimestamp: number;
+  polymarketTimestamp: number;
+  lagMs: number;
+  btcDeltaPct: number;
+  marketSlug: string;
+}
+
+export interface LatencyStats {
+  current: number;
+  avg5min: number;
+  avg1h: number;
+  min: number;
+  max: number;
+  measurements: number;
+  lastUpdated: number;
+}
+
+export interface LagDataView {
+  isViable: boolean;
+  currentLagMs: number;
+  avgLagMs: number;
+  executionBudgetMs: number;
+  confidence: number;
+}
+
+@Injectable()
+export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(LatencyMonitorService.name);
+  private lastRecoverableLogAtMs = 0;
+
+  private loopTimer: NodeJS.Timeout | null = null;
+  private lastSample: LagSamplePoint | null = null;
+  private activeMarketCache: { market: ActiveLatencyMarket; expiresAtMs: number } | null = null;
+  private readonly measurements: LatencyMeasurement[] = [];
+
+  private sessionMinLagMs = Number.POSITIVE_INFINITY;
+  private sessionMaxLagMs = 0;
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly clobService: ClobService,
+    private readonly redisService: RedisService,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    await this.start();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.stop();
+  }
+
+  async getLagData(): Promise<LagDataView> {
+    const rawCurrentLag = await this.redisService.get('lag:current');
+    const currentLagMs = this.parseNumber(rawCurrentLag, 0);
+
+    const rawStats = await this.redisService.get('lag:stats');
+    const avgLagMs = this.safeReadAvgLag(rawStats, currentLagMs);
+
+    const requiredLagMs = this.getRequiredLagMs();
+    const executionBudgetMs = Math.max(0, Math.round(currentLagMs - requiredLagMs));
+    const isViable = currentLagMs >= requiredLagMs;
+
+    return {
+      isViable,
+      currentLagMs,
+      avgLagMs,
+      executionBudgetMs,
+      confidence: this.clamp01(currentLagMs / 3000),
+    };
+  }
+
+  private async start(): Promise<void> {
+    if (this.loopTimer) {
+      return;
+    }
+
+    this.logger.log('LatencyMonitorService iniciado.');
+    await this.safeExecuteCycle();
+
+    this.loopTimer = setInterval(() => {
+      void this.safeExecuteCycle();
+    }, this.getLoopIntervalMs());
+  }
+
+  private async stop(): Promise<void> {
+    if (this.loopTimer) {
+      clearInterval(this.loopTimer);
+      this.loopTimer = null;
+    }
+
+    this.logger.log('LatencyMonitorService parado.');
+  }
+
+  private async safeExecuteCycle(): Promise<void> {
+    try {
+      await this.executeCycle();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Ciclo de latencia falhou: ${message}`);
+      await this.redisService.set('lag:viable', 'false', 10);
+    }
+  }
+
+  private async executeCycle(): Promise<void> {
+    const market = await this.getActiveMarket();
+    if (!market) {
+      await this.redisService.set('lag:viable', 'false', 10);
+      return;
+    }
+
+    const livePrice = await this.getLiveBtcPrice();
+    if (!Number.isFinite(livePrice)) {
+      await this.redisService.set('lag:viable', 'false', 10);
+      return;
+    }
+
+    const midpoint = await this.tryGetMidpoint(market.yesTokenId, market.marketSlug);
+    if (!Number.isFinite(midpoint)) {
+      this.activeMarketCache = null;
+      await this.redisService.set('lag:viable', 'false', 10);
+      return;
+    }
+    const nowMs = Date.now();
+
+    if (!this.lastSample) {
+      this.lastSample = {
+        binancePrice: livePrice,
+        midpoint,
+        timestampMs: nowMs,
+      };
+
+      await this.redisService.set('lag:current', '0', 60);
+      await this.redisService.set('lag:viable', 'false', 10);
+      return;
+    }
+
+    const previousSample = this.lastSample;
+    this.lastSample = {
+      binancePrice: livePrice,
+      midpoint,
+      timestampMs: nowMs,
+    };
+
+    const binanceDeltaPct = this.absoluteDeltaPct(previousSample.binancePrice, livePrice);
+    const midpointDeltaPct = this.absoluteDeltaPct(previousSample.midpoint, midpoint);
+    const divergencePct = Math.max(0, binanceDeltaPct - midpointDeltaPct);
+
+    if (binanceDeltaPct < this.getMinDivergencePct()) {
+      const lagMs = Math.max(0, Math.round(midpointDeltaPct * 100));
+      await this.persistLagState(lagMs, market.marketSlug, binanceDeltaPct, nowMs);
+      return;
+    }
+
+    const lagMs = this.estimateLagMs(divergencePct);
+    await this.persistLagState(lagMs, market.marketSlug, binanceDeltaPct, nowMs);
+  }
+
+  private async persistLagState(
+    lagMs: number,
+    marketSlug: string,
+    btcDeltaPct: number,
+    nowMs: number,
+  ): Promise<void> {
+    const roundedLag = Math.max(0, Math.round(lagMs));
+
+    const measurement: LatencyMeasurement = {
+      binanceTimestamp: nowMs,
+      polymarketTimestamp: nowMs,
+      lagMs: roundedLag,
+      btcDeltaPct,
+      marketSlug,
+    };
+
+    this.measurements.push(measurement);
+    this.trimMeasurementsToWindow();
+    this.sessionMinLagMs = Math.min(this.sessionMinLagMs, roundedLag);
+    this.sessionMaxLagMs = Math.max(this.sessionMaxLagMs, roundedLag);
+
+    const stats = this.computeStats(nowMs, roundedLag);
+
+    await this.redisService.set('lag:current', String(roundedLag), 60);
+    await this.redisService.set('lag:stats', JSON.stringify(stats), 300);
+    await this.redisService.set(
+      'lag:history',
+      JSON.stringify(this.measurements.slice(-this.getHistorySize())),
+    );
+
+    const requiredLagMs = this.getRequiredLagMs();
+    const isViable = roundedLag >= requiredLagMs;
+    await this.redisService.set('lag:viable', isViable ? 'true' : 'false', 10);
+  }
+
+  private computeStats(nowMs: number, currentLagMs: number): LatencyStats {
+    const last5MinFrom = nowMs - 5 * 60_000;
+    const last1hFrom = nowMs - 60 * 60_000;
+
+    const measurements5Min = this.measurements.filter(
+      (measurement) => measurement.binanceTimestamp >= last5MinFrom,
+    );
+    const measurements1h = this.measurements.filter(
+      (measurement) => measurement.binanceTimestamp >= last1hFrom,
+    );
+
+    const avg5min = this.averageLag(measurements5Min, currentLagMs);
+    const avg1h = this.averageLag(measurements1h, currentLagMs);
+
+    return {
+      current: currentLagMs,
+      avg5min,
+      avg1h,
+      min: Number.isFinite(this.sessionMinLagMs) ? this.sessionMinLagMs : currentLagMs,
+      max: this.sessionMaxLagMs,
+      measurements: this.measurements.length,
+      lastUpdated: nowMs,
+    };
+  }
+
+  private averageLag(list: LatencyMeasurement[], fallback: number): number {
+    if (list.length === 0) {
+      return fallback;
+    }
+
+    const total = list.reduce((sum, item) => sum + item.lagMs, 0);
+    return Math.round(total / list.length);
+  }
+
+  private trimMeasurementsToWindow(): void {
+    const historySize = this.getHistorySize();
+    if (this.measurements.length > historySize) {
+      this.measurements.splice(0, this.measurements.length - historySize);
+    }
+  }
+
+  private estimateLagMs(divergencePct: number): number {
+    const scaledLag = (divergencePct / this.getMinDivergencePct()) * this.getLoopIntervalMs();
+    return Math.min(5000, Math.max(0, Math.round(scaledLag)));
+  }
+
+  private async getLiveBtcPrice(): Promise<number> {
+    const rawValue = await this.redisService.get('btc:price:live');
+    return this.parseNumber(rawValue, Number.NaN);
+  }
+
+  private async getActiveMarket(): Promise<ActiveLatencyMarket | null> {
+    const nowMs = Date.now();
+    if (this.activeMarketCache && this.activeMarketCache.expiresAtMs > nowMs) {
+      return this.activeMarketCache.market;
+    }
+
+    const market = await this.fetchFirstActiveBtc5minMarket();
+    if (!market) {
+      this.activeMarketCache = null;
+      return null;
+    }
+
+    this.activeMarketCache = {
+      market,
+      expiresAtMs: nowMs + 15_000,
+    };
+
+    return market;
+  }
+
+  private async fetchFirstActiveBtc5minMarket(): Promise<ActiveLatencyMarket | null> {
+    const gammaApi =
+      this.configService.get<string>('polymarket.gammaApi') ?? 'https://gamma-api.polymarket.com';
+    const endpoint = `${gammaApi.replace(/\/$/, '')}/events?active=true&closed=false`;
+
+    const response = await fetch(endpoint);
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload = (await response.json()) as unknown;
+    if (!Array.isArray(payload)) {
+      return null;
+    }
+
+    for (const eventEntry of payload) {
+      const parsedEvent = this.parseGammaEvent(eventEntry);
+      if (!parsedEvent) {
+        continue;
+      }
+
+      const eventSlug = this.normalizeText(parsedEvent.slug ?? '');
+      const eventLooksLikeBtc5min = this.isBtc5minText(eventSlug);
+
+      for (const market of parsedEvent.markets ?? []) {
+        if (market.closed === true || market.active === false) {
+          continue;
+        }
+
+        const marketId = typeof market.id === 'string' ? market.id : '';
+        if (!marketId) {
+          continue;
+        }
+
+        const marketText = this.normalizeText(`${market.slug ?? ''} ${market.question ?? ''} ${eventSlug}`);
+        if (!eventLooksLikeBtc5min && !this.isBtc5minText(marketText)) {
+          continue;
+        }
+
+        const tokenIds = this.parseStringArray(market.clobTokenIds);
+        if (tokenIds.length < 2) {
+          continue;
+        }
+
+        const outcomes = this.parseStringArray(market.outcomes);
+        const yesIndex = outcomes.findIndex((value) => value.toLowerCase() === 'yes');
+        const yesTokenId = yesIndex >= 0 ? tokenIds[yesIndex] : tokenIds[0];
+        const endsAt = typeof market.endDate === 'string' ? market.endDate : '';
+
+        if (!yesTokenId || !endsAt) {
+          continue;
+        }
+
+        return {
+          marketId,
+          marketSlug: market.slug ?? eventSlug ?? marketId,
+          yesTokenId,
+          endsAt,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  private parseGammaEvent(value: unknown): GammaEventLike | null {
+    if (!value || typeof value !== 'object') {
+      return null;
+    }
+
+    return value as GammaEventLike;
+  }
+
+  private normalizeText(value: string): string {
+    return value
+      .normalize('NFKD')
+      .replace(/[^\w\s-]/g, '')
+      .toLowerCase();
+  }
+
+  private isBtc5minText(value: string): boolean {
+    const hasBitcoinKeyword = value.includes('bitcoin') || value.includes('btc');
+    const hasFiveMinuteKeyword =
+      value.includes('5min') ||
+      value.includes('5-min') ||
+      value.includes('5 minute') ||
+      value.includes('5 min') ||
+      value.includes('5 minutes');
+
+    return hasBitcoinKeyword && hasFiveMinuteKeyword;
+  }
+
+  private parseStringArray(raw: unknown): string[] {
+    if (Array.isArray(raw)) {
+      return raw.filter((item): item is string => typeof item === 'string');
+    }
+
+    if (typeof raw !== 'string' || !raw.trim()) {
+      return [];
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+
+      return parsed.filter((item): item is string => typeof item === 'string');
+    } catch {
+      return [];
+    }
+  }
+
+  private absoluteDeltaPct(previous: number, current: number): number {
+    if (!Number.isFinite(previous) || !Number.isFinite(current) || previous === 0) {
+      return 0;
+    }
+
+    return Math.abs(((current - previous) / previous) * 100);
+  }
+
+  private parseNumber(value: string | null, fallback: number): number {
+    if (typeof value !== 'string' || !value.trim()) {
+      return fallback;
+    }
+
+    try {
+      const parsedJson = JSON.parse(value) as unknown;
+      if (typeof parsedJson === 'number' && Number.isFinite(parsedJson)) {
+        return parsedJson;
+      }
+    } catch {
+      // ignora parse JSON e tenta número puro
+    }
+
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  private safeReadAvgLag(rawStats: string | null, fallback: number): number {
+    if (!rawStats) {
+      return fallback;
+    }
+
+    try {
+      const parsed = JSON.parse(rawStats) as { avg5min?: unknown };
+      if (typeof parsed.avg5min === 'number' && Number.isFinite(parsed.avg5min)) {
+        return parsed.avg5min;
+      }
+    } catch {
+      return fallback;
+    }
+
+    return fallback;
+  }
+
+  private getLoopIntervalMs(): number {
+    return this.getPositiveNumberConfig('latency.loopIntervalMs', 2000);
+  }
+
+  private getMinDivergencePct(): number {
+    return this.getPositiveNumberConfig('latency.minDivergencePct', 0.1);
+  }
+
+  private getMinViableMs(): number {
+    return this.getPositiveNumberConfig('latency.minViableMs', 800);
+  }
+
+  private getExecutionTimeMs(): number {
+    return this.getPositiveNumberConfig('latency.executionTimeMs', 200);
+  }
+
+  private getHistorySize(): number {
+    const value = this.getPositiveNumberConfig('latency.historySize', 100);
+    return Math.max(10, Math.round(value));
+  }
+
+  private getRequiredLagMs(): number {
+    return Math.max(this.getMinViableMs(), this.getExecutionTimeMs() + 500);
+  }
+
+  private getPositiveNumberConfig(key: string, fallback: number): number {
+    const value = this.configService.get<number>(key);
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+
+    return fallback;
+  }
+
+  private clamp01(value: number): number {
+    if (!Number.isFinite(value)) {
+      return 0;
+    }
+
+    if (value < 0) {
+      return 0;
+    }
+
+    if (value > 1) {
+      return 1;
+    }
+
+    return value;
+  }
+
+  private async tryGetMidpoint(tokenId: string, marketSlug: string): Promise<number> {
+    try {
+      return await this.clobService.getMidpoint(tokenId);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (this.isRecoverableMidpointError(message)) {
+        this.logRecoverableMidpointError(message, tokenId, marketSlug);
+        return Number.NaN;
+      }
+
+      throw error;
+    }
+  }
+
+  private isRecoverableMidpointError(message: string): boolean {
+    const normalized = message.toLowerCase();
+    return (
+      normalized.includes('no orderbook exists for the requested token id') ||
+      normalized.includes('resposta de midpoint sem campo mid')
+    );
+  }
+
+  private logRecoverableMidpointError(message: string, tokenId: string, marketSlug: string): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastRecoverableLogAtMs < 60_000) {
+      return;
+    }
+
+    this.lastRecoverableLogAtMs = nowMs;
+    this.logger.debug(
+      `Midpoint indisponivel para mercado ${marketSlug} (token ${tokenId.slice(0, 8)}...): ${message}`,
+    );
+  }
+}
+
+

@@ -273,29 +273,29 @@
 - [x] **Verificar:** quando BTC subiu 0.3% nos últimos 2 candles, sinal retorna `UP`
 
 ### 5.2 — Btc5minStrategy
-- [ ] Criar `src/strategies/btc5min/btc5min.strategy.ts`
-- [ ] Estender `BaseStrategy`
-- [ ] Método `findActiveBtc5minMarkets()`:
-  - [ ] GET `https://gamma-api.polymarket.com/events?active=true&closed=false`
-  - [ ] Filtrar eventos com tag crypto e slug contendo "bitcoin" e "5" ou "5-min"
-  - [ ] Retornar lista de `{ marketId, yesTokenId, noTokenId, endsAt }`
-- [ ] Loop principal (executar a cada 15 segundos):
-  - [ ] Buscar mercados ativos BTC 5min
-  - [ ] Para cada mercado: chamar `analyzer.analyze(marketId)`
-  - [ ] Se `confidence >= MIN_CONFIDENCE (0.65)`:
-    - [ ] Verificar se já tem posição aberta neste mercado (evitar duplicata)
-    - [ ] Criar `TradingSignal` e publicar no `SignalBus`
-  - [ ] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
+- [x] Criar `src/strategies/btc5min/btc5min.strategy.ts`
+- [x] Estender `BaseStrategy`
+- [x] Método `findActiveBtc5minMarkets()`:
+  - [x] GET `https://gamma-api.polymarket.com/events?active=true&closed=false`
+  - [x] Filtrar eventos com tag crypto e slug contendo "bitcoin" e "5" ou "5-min"
+  - [x] Retornar lista de `{ marketId, yesTokenId, noTokenId, endsAt }`
+- [x] Loop principal (executar a cada 15 segundos):
+  - [x] Buscar mercados ativos BTC 5min
+  - [x] Para cada mercado: chamar `analyzer.analyze(marketId)`
+  - [x] Se `confidence >= MIN_CONFIDENCE (0.65)`:
+    - [x] Verificar se já tem posição aberta neste mercado (evitar duplicata)
+    - [x] Criar `TradingSignal` e publicar no `SignalBus`
+  - [x] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
 - [ ] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
 - [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
 
 ### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
-- [ ] Criar `src/strategies/btc5min/latency-monitor.service.ts`
-- [ ] Loop a cada 2s: medir lag entre Binance e midpoint Polymarket
-- [ ] Publicar no Redis: `lag:current`, `lag:stats`, `lag:viable`, `lag:history`
-- [ ] Método público `getLagData()` retornando isViable, currentLagMs, executionBudgetMs
-- [ ] **Verificar:** `lag:current` no Redis atualiza a cada 2 segundos
-- [ ] **Verificar:** `lag:viable` muda para false quando lag < 800ms
+- [x] Criar `src/strategies/btc5min/latency-monitor.service.ts`
+- [x] Loop a cada 2s: medir lag entre Binance e midpoint Polymarket
+- [x] Publicar no Redis: `lag:current`, `lag:stats`, `lag:viable`, `lag:history`
+- [x] Método público `getLagData()` retornando isViable, currentLagMs, executionBudgetMs
+- [x] **Verificar:** `lag:current` no Redis atualiza a cada 2 segundos
+- [x] **Verificar:** `lag:viable` muda para false quando lag < 800ms
 
 ### 5.4 — OracleTrackerService (NOVO — múltiplas fontes de preço)
 - [ ] Criar `src/strategies/btc5min/oracle-tracker.service.ts`

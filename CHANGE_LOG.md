@@ -3,6 +3,193 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Resolvido: HeartbeatService 401 + Gamma API 429 rate limit
+
+**Tipo:** Bug Fix
+
+**Causa raiz:**
+1. **HeartbeatService retornando 401**: Credenciais L2 da conta principal (`cmn22gvm100006k9zc6edz0oq`) estavam inválidas/expiradas no banco de dados.
+2. **Gamma API retornando 429**: O `PolyStreamService` chamava `discoverFromActiveEvents()` a cada 15 segundos quando slugs em cache não encontravam mercado, excedendo rate limit do Gamma (estimado ~60 requisições/minuto).
+
+**Solução aplicada:**
+
+### 1. Correção de derivação L2 automática:
+- Script `apps/backend/scripts/reset-l2-credentials.js` executado para **zerar credenciais L2 inválidas** da conta no banco.
+- Backend reiniciado: `ClobService.deriveCredentials()` automaticamente:
+  - Detectou credenciais vazias no banco
+  - Chamou `client.createOrDeriveApiKey()` para derivar novas credenciais **via L1** (assinatura Polygon)
+  - **Persistiu encriptadas no banco** (`encryptedApiKey`, `encryptedSecret`, `encryptedPassphrase`)
+- **Resultado**: HeartbeatService passou a enviar heartbeats com sucesso (2+ heartbeats confirmados com IDs válidos)
+
+### 2. Rate limiting da Gamma API:
+- Adicionadas constantes em `apps/backend/src/polymarket/poly-stream.service.ts`:
+  - `GAMMA_API_RATE_LIMIT_RETRY_MS = 60_000` (pausa 60s ao receber 429)
+  - `GAMMA_API_MIN_INTERVAL_MS = 5_000` (mínimo 5s entre chamadas)
+- Adicionadas propriedades privadas:
+  - `lastGammaApiCallMs`: controlar tempo da última chamada
+  - `gammaApiRateLimitUntilMs`: timestamp até quando pausar Gamma API
+- Implementado em `discoverActiveMarket()`: skip a `discoverFromActiveEvents()` se em período de rate limit (retorna `null` sem erro)
+- Implementado em `discoverFromActiveEvents()`:
+  - Respeita intervalo mínimo 5s entre chamadas (await)
+  - **Detecta status 429** e **ativa backoff 60s** (sem throw, apenas warn + return null)
+  - Captura erros genéricos sem crash (try-catch)
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts` (2 métodos)
+
+**Como evitar no futuro:**
+- Credenciais L2 sempre persistidas no banco (não em `.env`); usar `createOrDeriveApiKey()` na primeira tentativa de acesso se banco vazio.
+- Para APIs externas com rate limit: implementar detecção 429 + backoff exponencial + intervalo mínimo entre chamadas.
+- Testar com `reset-l2-credentials.js` antes de session nova para forçar rederivação.
+
+**Teste realizado:**
+```
+✅ Backend startup sem 401 (HeartbeatService enviou 3+ heartbeats em 10s)
+✅ SEM erro 429 da Gamma API (PolyStreamService mantém mercado BTC 5m ativo)
+✅ Todas as dependências carregadas (Redis, Binance WS, Polymarket WS, PolyStream)
+✅ Aplicação operacional e estável
+```
+
+---
+
+## [2026-03-24] — Corrigido handshake 404 no Polymarket WS por WS_URL incompleta
+
+**Tipo:** Bug
+
+**Causa raiz:**
+- O `.env` estava com `WS_URL=wss://ws-subscriptions-clob.polymarket.com` (sem `/ws/market`), gerando `Unexpected server response: 404` no `PolymarketWsService`.
+
+**Solução aplicada:**
+- Adicionada normalização defensiva em `apps/backend/src/polymarket/websocket.service.ts` para completar automaticamente o caminho `/ws/market` quando ausente.
+- Atualizadas referências de documentação/config:
+  - `.env.example`
+  - `ENV_VARS_GUIDE.md`
+  - `BLUEPRINT.md`
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `.env.example`
+- `ENV_VARS_GUIDE.md`
+- `BLUEPRINT.md`
+
+**Como evitar no futuro:**
+- Validar endpoint WS completo em qualquer alteração de `.env` e manter fallback defensivo no serviço de conexão.
+
+## [2026-03-24] — PolyStream: descoberta ativa por slug BTC 5m (legacy + fallback)
+
+**Tipo:** Melhoria
+
+**Causa raiz:**
+- A varredura ampla de eventos podia nao encontrar mercado BTC 5m no momento esperado e atrasar a subscricao correta.
+
+**Solução aplicada:**
+- Em `apps/backend/src/polymarket/poly-stream.service.ts`:
+  - descoberta primária por slugs `btc-updown-5m-[timestamp]` nas janelas atual/proximas
+  - fallback secundário por slugs `bitcoin-5m-[YYYY-MM-DD]` e `bitcoin-5m-[YYYY-MM-DD-HH-mm]`
+  - uso de varredura ampla `active=true&closed=false` apenas como fallback final
+  - parser robusto para respostas Gamma em formato array ou `{ data: [...] }`
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+
+**Como evitar no futuro:**
+- Para mercados com janela curta, preferir descoberta temporal orientada a slug e manter scanner amplo apenas como contingência.
+
+## [2026-03-24] — PolyStreamService com ciclo de vida de mercado BTC 5m
+
+**Tipo:** Melhoria
+
+**Causa raiz:**
+- A assinatura WS da Polymarket nao tinha orquestracao propria para troca de mercados BTC 5m antes da expiracao.
+
+**Solucao aplicada:**
+- Criado `apps/backend/src/polymarket/poly-stream.service.ts` com:
+  - descoberta de mercado via Gamma REST
+  - prioridade para slug `btc-updown-5m-[timestamp]`
+  - fallback para `bitcoin-5m-[YYYY-MM-DD]`
+  - timer de resync 30s antes do fim do mercado
+  - atualizacao dinamica da subscricao WS sem reiniciar o backend
+- Atualizado `apps/backend/src/polymarket/websocket.service.ts` para:
+  - reenviar subscricao ao trocar `assets_ids` em runtime
+  - impor limite estrito de 10 instrumentos por conexao publica
+- Registrado provider no `apps/backend/src/polymarket/polymarket.module.ts`.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/polymarket/polymarket.module.ts`
+
+**Como evitar no futuro:**
+- Toda logica de stream para mercados de janela curta deve ter descoberta ativa + pre-resync explicito para evitar token expirado em producao.
+
+## [2026-03-24] — LatencyMonitor: reduzir WARNs por token sem orderbook
+
+**Tipo:** Bug
+
+**Causa raiz:**
+- O filtro de mercado BTC 5min no `LatencyMonitorService` estava permissivo demais (`includes('5')`) e podia selecionar mercados fora do alvo.
+- Isso levava a consultas de midpoint para token sem orderbook ativo, gerando 404 recorrente e WARN a cada ciclo.
+
+**Solução aplicada:**
+- Ajustado filtro de 5min em `apps/backend/src/strategies/btc5min/latency-monitor.service.ts` para padrões explícitos (`5min`, `5-min`, `5 min`, `5 minute`, `5 minutes`).
+- Adicionado descarte de mercado `closed=true` ou `active=false` na descoberta.
+- Adicionado tratamento recuperável para midpoint sem orderbook: invalida cache de mercado e mantém `lag:viable=false` sem spam de WARN.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+
+**Como evitar no futuro:**
+- Reutilizar critérios de filtro de mercado entre serviços da mesma estratégia (Strategy, Analyzer, Monitor) para evitar deriva de seleção.
+
+## [2026-03-24] — Fase 5.3 concluída: LatencyMonitorService + verificador dedicado
+
+**Tipo:** Implementação
+
+**Causa raiz:**
+- O `Sinal 1` ainda não tinha medição real de lag entre Binance e Polymarket em Redis.
+
+**Solução aplicada:**
+- Criado `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+- Implementado loop de 2s para medir lag e publicar:
+  - `lag:current`
+  - `lag:stats`
+  - `lag:history`
+  - `lag:viable`
+- Exposto método público `getLagData()` para consumo futuro do `Btc5minAnalyzer`
+- Integrado provider no `apps/backend/src/strategies/strategies.module.ts`
+- Adicionadas configs de latência em:
+  - `apps/backend/src/config/configuration.ts`
+  - `apps/backend/src/config/validation.schema.ts`
+- Criado verificador: `apps/backend/scripts/verify-latency-monitor.ts`
+
+**Evidência de verificação:**
+- `pnpm --filter backend exec ts-node scripts/verify-latency-monitor.ts`
+- Saída:
+  - `check_lag_current_written=true`
+  - `check_viable_false_when_lag_below_800=true`
+  - `lag_data_is_viable=false`
+
+**Como evitar no futuro:**
+- Sempre introduzir serviço de métrica com script de verificação dedicado antes de refatorar Analyzer/Executor.
+
+## [2026-03-23] — Fase 5.2 iniciada: Btc5minStrategy implementada
+
+**Tipo:** Implementação
+
+**O que foi feito:**
+- Criado `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- Criado `apps/backend/src/strategies/strategies.module.ts` e integrado no `apps/backend/src/app.module.ts`
+- Implementado `findActiveBtc5minMarkets()` com consulta ao Gamma API e filtro por mercados BTC 5min
+- Implementado loop principal a cada 15s com análise por mercado/conta ativa
+- Implementado bloqueio de duplicata por posição `OPEN` no mesmo mercado
+- Implementada publicação de sinal no canal Redis `signals:{accountId}` (ponte temporária até `SignalBus` da etapa 5.10)
+- Implementado logging em `BotLog` para análises (incluindo SKIP), bloqueios por duplicata e sinais publicados
+
+**Verificação técnica:**
+- `pnpm --filter backend build` concluído sem erros
+
+---
+
 ## [2026-03-23] — Fase 5.1 iniciada: Btc5minAnalyzer implementado
 
 **Tipo:** Implementação

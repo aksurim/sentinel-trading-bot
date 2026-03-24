@@ -141,6 +141,7 @@ export class PolymarketWsService {
   private static readonly KEEPALIVE_INTERVAL_MS = 10_000;
   private static readonly PONG_TIMEOUT_MS = 10_000;
   private static readonly RECONNECT_MAX_DELAY_MS = 30_000;
+  private static readonly MAX_ASSETS_PER_CONNECTION = 10;
   private readonly wsUrl: string;
   private socket: WebSocket | null = null;
   private pingInterval: NodeJS.Timeout | null = null;
@@ -160,9 +161,28 @@ export class PolymarketWsService {
   private lastMarketResolvedEvent: MarketResolvedEvent | null = null;
 
   constructor(private readonly configService: ConfigService) {
-    this.wsUrl =
-      this.configService.get<string>('polymarket.wsUrl') ??
-      'wss://ws-subscriptions-clob.polymarket.com/ws/market';
+    const configuredWsUrl = this.configService.get<string>('polymarket.wsUrl');
+    this.wsUrl = this.normalizeWsUrl(configuredWsUrl);
+  }
+
+  private normalizeWsUrl(rawUrl: string | undefined): string {
+    const fallback = 'wss://ws-subscriptions-clob.polymarket.com/ws/market';
+
+    if (!rawUrl || !rawUrl.trim()) {
+      return fallback;
+    }
+
+    const normalized = rawUrl.trim().replace(/\/+$/, '');
+
+    if (normalized.endsWith('/ws/market')) {
+      return normalized;
+    }
+
+    if (normalized.endsWith('/ws')) {
+      return `${normalized}/market`;
+    }
+
+    return `${normalized}/ws/market`;
   }
 
   async start(): Promise<void> {
@@ -198,14 +218,21 @@ export class PolymarketWsService {
   }
 
   async setSubscription(assetIds: readonly string[]): Promise<void> {
-    this.subscribedAssetIds = [...new Set(assetIds)].filter((assetId) => assetId.length > 0);
+    this.subscribedAssetIds = this.sanitizeAssetIds(assetIds);
+
+    if (this.connected) {
+      this.sendSubscriptionMessage();
+    }
+
     return;
   }
 
   buildSubscriptionPayload(assetIds: readonly string[]): PolymarketSubscriptionPayload {
+    const normalizedAssetIds = this.sanitizeAssetIds(assetIds);
+
     return {
       type: 'market',
-      assets_ids: [...new Set(assetIds)].filter((assetId) => assetId.length > 0),
+      assets_ids: normalizedAssetIds,
       custom_feature_enabled: true,
       initial_dump: true,
       level: 2,
@@ -308,6 +335,18 @@ export class PolymarketWsService {
 
     this.socket.send(JSON.stringify(payload));
     this.logger.log(`Subscricao enviada para ${payload.assets_ids.length} asset(s).`);
+  }
+
+  private sanitizeAssetIds(assetIds: readonly string[]): string[] {
+    const normalized = [...new Set(assetIds)].filter((assetId) => assetId.trim().length > 0);
+
+    if (normalized.length > PolymarketWsService.MAX_ASSETS_PER_CONNECTION) {
+      throw new Error(
+        `Limite excedido: maximo de ${PolymarketWsService.MAX_ASSETS_PER_CONNECTION} instruments por conexao WS publica.`,
+      );
+    }
+
+    return normalized;
   }
 
   private startKeepaliveLoop(): void {
