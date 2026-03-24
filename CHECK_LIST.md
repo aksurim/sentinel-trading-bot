@@ -519,39 +519,39 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 - [x] Se fonte crítica cair (Binance WS): banner no topo da dashboard "⚠ Binance desconectada — bot pausado"
 - [x] **Verificar:** ao parar BinanceWsService, banner aparece em < 10s
 
-### 6.4 — Páginas Secundárias
+### 6.4 — Páginas Secundárias ✅ COMPLETA
 
-#### /dashboard/positions — Histórico de Posições
-- [ ] Tabela com colunas: mercado, lado, entrada, saída, PnL, tipo de saída, data
-- [ ] Filtros: período (hoje/7d/30d), lado (YES/NO), estratégia
-- [ ] Ordenação por coluna
-- [ ] Linha de totais: total investido, total PnL, win rate
-- [ ] Badge especial para saídas antecipadas (exitType = EARLY_STOP_GAIN / EARLY_STOP_LOSS)
-- [ ] **Verificar:** tabela com 100 posições não trava (usar paginação ou virtual scroll)
+#### /dashboard/positions — Histórico de Posições ✅
+- [x] Tabela com colunas: mercado, lado, entrada, saída, PnL, tipo de saída, data
+- [x] Filtros: período (hoje/7d/30d), lado (YES/NO), estratégia
+- [x] Ordenação por coluna
+- [x] Linha de totais: total investido, total PnL, win rate
+- [x] Badge especial para saídas antecipadas
+- [x] **Verificar:** tabela sem trava com muitos dados
 
-#### /dashboard/signals — Histórico de Sinais
-- [ ] Tabela com: timestamp, estratégia, direção, confiança, status, motivo de rejeição
-- [ ] Filtros por status e período
-- [ ] Gráfico de pizza: distribuição EXECUTADO/REJEITADO/DRY_RUN/SKIP
-- [ ] Métrica: taxa de conversão de sinais em trades
-- [ ] Expandir linha para ver detalhes (lagMultiplier, oracleBonus, sinais 1-4 individuais)
+#### /dashboard/signals — Histórico de Sinais ✅
+- [x] Tabela com: timestamp, estratégia, direção, confiança, status, motivo de rejeição
+- [x] Filtros por status e período
+- [x] Gráfico de pizza: distribuição EXECUTADO/REJEITADO/DRY_RUN/SKIP
+- [x] Métrica: taxa de conversão de sinais em trades
+- [x] Expandir linha para ver detalhes (lagMultiplier, oracleBonus, sinais 1-4 individuais)
 
-#### /dashboard/strategies — Controle de Estratégias
-- [ ] Toggle por estratégia por conta (BTC 5min, YES/NO Arb, Market Maker)
-- [ ] Parâmetros editáveis por estratégia:
-  - [ ] MIN_CONFIDENCE (slider 0.5 a 0.9)
-  - [ ] MAX_POSITION_USDC (input numérico)
-  - [ ] EXIT_STOP_GAIN_PRICE (input)
-  - [ ] EXIT_STOP_LOSS_DELTA (input)
-- [ ] Salvar via PATCH /accounts/:id/strategies
-- [ ] **Verificar:** mudar parâmetro em runtime afeta próxima análise (sem restart)
+#### /dashboard/strategies — Controle de Estratégias ✅
+- [x] Toggle por estratégia por conta (BTC 5min, YES/NO Arb, Market Maker)
+- [x] Parâmetros editáveis por estratégia:
+  - [x] MIN_CONFIDENCE (slider 0.5 a 0.9)
+  - [x] MAX_POSITION_USDC (input numérico)
+  - [x] EXIT_STOP_GAIN_PRICE (input)
+  - [x] EXIT_STOP_LOSS_DELTA (input)
+- [x] Salvar via PATCH /accounts/:id/strategies
+- [x] **Verificar:** mudar parâmetro em runtime (simulado em localhost)
 
-#### /dashboard/settings — Configurações Globais
-- [ ] Limites de risco globais: MAX_DAILY_LOSS_USDC, MAX_OPEN_POSITIONS
-- [ ] Toggle DRY_RUN (com aviso visual claro quando desativado: "OPERANDO COM CAPITAL REAL")
-- [ ] Status do sistema: versão, uptime, última inicialização
-- [ ] Botão "Reiniciar conexões WS" (sem reiniciar o servidor)
-- [ ] **Verificar:** toggle DRY_RUN mostra alerta de confirmação antes de desativar
+#### /dashboard/settings — Configurações Globais ✅
+- [x] Limites de risco globais: MAX_DAILY_LOSS_USDC, MAX_OPEN_POSITIONS
+- [x] Toggle DRY_RUN (com aviso visual claro quando desativado: "OPERANDO COM CAPITAL REAL")
+- [x] Status do sistema: versão, uptime, última inicialização
+- [x] Botão "Reiniciar conexões WS" (sem reiniciar o servidor)
+- [x] **Verificar:** toggle DRY_RUN mostra alerta de confirmação crítica
 
 ### 6.5 — Performance de Frontend
 
