@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { disconnectDashboardSocket, getDashboardSocket } from '@/lib/socket';
 import { useBotStore } from '@/store/botStore';
 import { useSignalStore } from '@/store/signalStore';
+import { useDataFreshnessStore } from '@/store/dataFreshnessStore';
 
 interface BtcPricePayload {
   price: number;
@@ -69,6 +70,8 @@ export function useSocket(params: UseSocketParams): void {
   const setHeartbeatStatus = useBotStore((state) => state.setHeartbeatStatus);
   const pushLog = useBotStore((state) => state.pushLog);
   const pushSignal = useSignalStore((state) => state.pushSignal);
+  const updateSourceTimestamp = useDataFreshnessStore((state) => state.updateSourceTimestamp);
+  const registerSource = useDataFreshnessStore((state) => state.registerSource);
 
   useEffect(() => {
     if (!params.token || !params.accountId) {
@@ -85,20 +88,32 @@ export function useSocket(params: UseSocketParams): void {
 
     const onConnect = (): void => {
       setBotStatus('CONNECTED');
+      // Registrar todas as fontes de dados esperadas
+      registerSource('btc:price:live', 'Preço BTC', 5000);
+      registerSource('lag:current', 'Latência Atual', 10000);
+      registerSource('oracle:estimated_price', 'Oracle Estimado', 30000);
+      registerSource('position:update', 'Posições', 3000);
+      registerSource('signal:new', 'Sinais', 60000);
+      registerSource('bot:logs', 'Logs do Bot', 10000);
     };
 
     const onDisconnect = (): void => {
       setBotStatus('DISCONNECTED');
+      // Marcar todas as fontes como degradadas
+      const freshnessStore = useDataFreshnessStore.getState();
+      freshnessStore.markAllDegraded();
     };
 
     const onPrice = (payload: BtcPricePayload): void => {
       if (Number.isFinite(payload.price)) {
         setBtcPrice(payload.price);
+        updateSourceTimestamp('btc:price:live');
       }
     };
 
     const onBotLog = (payload: BotLogPayload): void => {
       pushLog(payload);
+      updateSourceTimestamp('bot:logs');
     };
 
     const onHeartbeat = (payload: HeartbeatStatusPayload): void => {
@@ -114,6 +129,7 @@ export function useSocket(params: UseSocketParams): void {
         payload,
         createdAt: timestamp,
       });
+      updateSourceTimestamp('signal:new');
     };
 
     const onSignalExecuted = (payload: SignalExecutedPayload): void => {
@@ -131,6 +147,7 @@ export function useSocket(params: UseSocketParams): void {
 
     const onPositionUpdate = (_payload: PositionUpdatePayload): void => {
       // Reservado para store de posicoes na fase seguinte.
+      updateSourceTimestamp('position:update');
     };
 
     socket.on('connect', onConnect);
@@ -165,5 +182,7 @@ export function useSocket(params: UseSocketParams): void {
     setBotStatus,
     setBtcPrice,
     setHeartbeatStatus,
+    updateSourceTimestamp,
+    registerSource,
   ]);
 }

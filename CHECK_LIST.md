@@ -414,16 +414,16 @@
 
 ## FASE 6 — DASHBOARD COMPLETO (VERSÃO MELHORADA)
 
-### 6.1 — Layout Base e Navegação
+### 6.1 — Layout Base e Navegação ✅ COMPLETA
 
-- [ ] Criar `src/components/layout/DashboardLayout.tsx`
-  - [ ] Sidebar colapsável com ícones + labels PT-BR
-  - [ ] TopBar fixa com: logo SENTINEL (glow verde), status de conexão, seletor de conta, relógio UTC, botão logout
-  - [ ] StatusBar com 4 métricas ao vivo: PnL Hoje | Trades Hoje | Win Rate | Posições Abertas
-  - [ ] Responsivo: sidebar some em telas < 1024px (menu hamburguer)
-- [ ] Aplicar tema dark futurista com variáveis CSS do BLUEPRINT (já definidas em globals.css)
-- [ ] Toaster global no layout (já implementado — confirmar que funciona em todas as páginas)
-- [ ] **Verificar:** layout sem overflow em resolução 1366x768 e 1920x1080
+- [x] Criar `src/components/layout/DashboardLayout.tsx`
+  - [x] Sidebar colapsável com ícones + labels PT-BR
+  - [x] TopBar fixa com: logo SENTINEL (glow verde), status de conexão, seletor de conta, relógio UTC, botão logout
+  - [x] StatusBar com 4 métricas ao vivo: PnL Hoje | Trades Hoje | Win Rate | Posições Abertas
+  - [x] Responsivo: sidebar some em telas < 1024px (menu hamburguer)
+- [x] Aplicar tema dark futurista com variáveis CSS do BLUEPRINT (já definidas em globals.css)
+- [x] Toaster global no layout (já implementado — confirmar que funciona em todas as páginas)
+- [x] **Verificar:** layout sem overflow em resolução 1366x768 e 1920x1080
 
 ### 6.2 — Página Overview (/dashboard) — Cockpit Operacional
 
@@ -497,24 +497,22 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 - [ ] Atualiza via Socket.io evento `bot:log`
 - [ ] **Verificar:** 200 logs seguidos não causam lentidão
 
-### 6.3 — Qualidade de Dados em Tempo Real (CRÍTICO)
+### 6.3 — Qualidade de Dados em Tempo Real (CRÍTICO) ✅ COMPLETA
 
-Todo dado ao vivo precisa indicar seu frescor. Sem isso o operador não sabe se está vendo dados reais ou stale.
-
-- [ ] Criar hook `src/hooks/useDataFreshness.ts`
-  - [ ] Recebe TTL esperado por fonte
-  - [ ] Retorna: `status: 'LIVE' | 'STALE' | 'DEGRADED'` + `ageMs`
-- [ ] Em cada widget realtime, mostrar badge de frescor:
-  - [ ] LIVE = ponto verde pulsante
-  - [ ] STALE = ponto amber estático + "Dado antigo Xs"
-  - [ ] DEGRADED = ponto vermelho + "Fonte indisponível"
-- [ ] TTLs por fonte:
-  - [ ] btc:price:live → STALE se > 5s sem atualização
-  - [ ] lag:current → STALE se > 10s
-  - [ ] oracle:estimated_price → STALE se > 30s
-  - [ ] position:update → STALE se > 3s
-- [ ] Se fonte crítica cair (Binance WS): banner no topo da dashboard "⚠ Binance desconectada — bot pausado"
-- [ ] **Verificar:** ao parar BinanceWsService, banner aparece em < 10s
+- [x] Criar hook `src/hooks/useDataFreshness.ts`
+  - [x] Recebe TTL esperado por fonte
+  - [x] Retorna: `status: 'LIVE' | 'STALE' | 'DEGRADED'` + `ageMs`
+- [x] Em cada widget realtime, mostrar badge de frescor:
+  - [x] LIVE = ponto verde pulsante
+  - [x] STALE = ponto amber estático + "Dado antigo Xs"
+  - [x] DEGRADED = ponto vermelho + "Fonte indisponível"
+- [x] TTLs por fonte:
+  - [x] btc:price:live → STALE se > 5s sem atualização
+  - [x] lag:current → STALE se > 10s
+  - [x] oracle:estimated_price → STALE se > 30s
+  - [x] position:update → STALE se > 3s
+- [x] Se fonte crítica cair (Binance WS): banner no topo da dashboard "⚠ Binance desconectada — bot pausado"
+- [x] **Verificar:** ao parar BinanceWsService, banner aparece em < 10s
 
 ### 6.4 — Páginas Secundárias
 

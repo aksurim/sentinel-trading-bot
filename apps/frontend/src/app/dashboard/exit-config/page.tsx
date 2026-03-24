@@ -6,6 +6,8 @@
  * Página do dashboard para gerenciar configurações de saída
  */
 
+export const dynamic = 'force-dynamic';
+
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -13,7 +15,6 @@ import { ExitConfigPanel } from '@/components/dashboard/ExitConfigPanel';
 import { useAccounts } from '@/hooks/useAccounts';
 import { Card } from '@/components/ui/card';
 
-export const dynamic = 'force-dynamic';
 
 export default function ExitConfigPage() {
   const { data: session, status } = useSession();
