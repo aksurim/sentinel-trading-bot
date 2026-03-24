@@ -33,6 +33,28 @@
 
 ---
 
+## [2026-03-23] — Fase 5.1 verificada com script dedicado (analyze + cenário bullish)
+
+**Tipo:** Verificação
+
+**O que foi feito:**
+- Criado `apps/backend/scripts/verify-btc5min-analyzer.ts`
+- Script valida de forma determinística (mockado) os 2 checks pendentes da 5.1:
+  1. `analyze()` retorna payload válido com `confidence` entre `0` e `1`
+  2. Cenário de alta >= `0.3%` nos 2 últimos candles retorna direção `UP`
+
+**Execução:**
+- `pnpm --filter backend exec ts-node scripts/verify-btc5min-analyzer.ts`
+
+**Evidência:**
+- `check_analyze_shape=true`
+- `check_confidence_range=true`
+- `check_bullish_two_candles_direction_up=true`
+- `direction=UP`
+- `confidence=0.7037`
+
+---
+
 ## [2026-03-23] — Fase 4.5 validada visualmente em runtime
 
 **Tipo:** Verificação
@@ -397,7 +419,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Como evitar no futuro:** Sempre validar itens de checklist com evidencias mensuraveis (status HTTP/flags/scripts) antes de marcar conclusao.
 **Pendencia aberta:** O check `clique em Liberar allowance dispara chamada backend e atualiza o card sem recarregar` ainda permanece pendente; busca no frontend nao encontrou chamada para `/accounts/:id/allowance/release`.
 
-## [2026-03-22] — Fase 3.4: salvar conta integrado ao backend com envio único da private key
+## [2026-03-23] — Fase 3.4: salvar conta integrado ao backend com envio único da private key
 **Tipo:** Melhoria
 **Causa raiz:** O item pendente do checklist exigia que a private key fosse enviada ao backend apenas no momento do salvar, sem permanecer em estado React no frontend.
 **Solucao aplicada:** `apps/frontend/src/components/accounts/AddAccountModal.tsx` foi integrado ao `POST /accounts` com `Authorization: Bearer`; a private key deixou de usar `useState` e passou a ser lida de `ref` somente no submit; em seguida o campo e limpo imediatamente; adicionados feedbacks de `toast` para sucesso/erro e `router.refresh()` para atualizar a lista; no backend, `CreateAccountDto` passou a aceitar `walletAddress`/`signerAddress` opcionais e o `AccountsController` deriva os enderecos via `ethers.Wallet` quando nao forem enviados.
@@ -405,7 +427,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AddAccountModal.tsx`, `apps/frontend/src/app/dashboard/accounts/page.tsx`, `apps/backend/src/accounts/dto/create-account.dto.ts`, `apps/backend/src/accounts/accounts.controller.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em campos sensiveis, evitar armazenar segredo em estado de UI e concentrar derivacoes criticas no backend.
 
-## [2026-03-22] — UX do modal Adicionar Conta: labels amigaveis e toast de resultado
+## [2026-03-23] — UX do modal Adicionar Conta: labels amigaveis e toast de resultado
 **Tipo:** Melhoria
 **Causa raiz:** O modal de conta precisava alinhar a linguagem da UI (amigavel + tecnico entre parenteses) e informar claramente sucesso/erro ao salvar, sem comportamento silencioso.
 **Solucao aplicada:** Em `apps/frontend/src/components/accounts/AddAccountModal.tsx`, os rótulos de assinatura foram atualizados para `Padrao (EOA)`, `Delegada (Proxy)` e `Cofre (Gnosis Safe)`; o salvar passou a validar campos e exibir `toast.success('Conta adicionada com sucesso')` no sucesso e `toast.error(...)` no erro; formulario nao fecha silenciosamente em falha.
@@ -413,7 +435,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AddAccountModal.tsx`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em acoes de formulario, sempre retornar feedback visual explicito e manter labels do dominio em linguagem de usuario final.
 
-## [2026-03-22] — Fase 3.4.7 + UX amigavel: modal Adicionar Conta e labels PT-BR
+## [2026-03-23] — Fase 3.4.7 + UX amigavel: modal Adicionar Conta e labels PT-BR
 **Tipo:** Melhoria
 **Causa raiz:** A UI ainda expunha alguns labels tecnicos e faltava o modal `Adicionar Conta` com os campos previstos no checklist 3.4.7.
 **Solucao aplicada:** `apps/frontend/src/components/accounts/AccountCard.tsx` recebeu `SIMULAR_FALHA` local no fluxo de allowance e traduziu substatus para rótulos amigaveis; `apps/frontend/src/app/dashboard/accounts/page.tsx` passou a mostrar prontidao com labels em PT-BR (`Pronta para operar`, `Saldo insuficiente`, `Credencial invalida`, `Indisponivel`); criado `apps/frontend/src/components/accounts/AddAccountModal.tsx` com campos `nome`, `private key` (`password`) e `tipo de assinatura`, integrado ao cabecalho da pagina de contas.
@@ -421,7 +443,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AccountCard.tsx`, `apps/frontend/src/components/accounts/AddAccountModal.tsx`, `apps/frontend/src/app/dashboard/accounts/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em novas etapas de UX, manter mapeamento de labels de dominio para PT-BR no frontend e usar flags locais de simulacao apenas para validacao visual controlada.
 
-## [2026-03-22] — Fase 3.4.6: substatus no card durante fluxo de allowance
+## [2026-03-23] — Fase 3.4.6: substatus no card durante fluxo de allowance
 **Tipo:** Melhoria
 **Causa raiz:** O checklist 3.4 pedia feedback visual de progresso/falha no card durante a confirmacao de allowance, antes da integracao real com backend.
 **Solucao aplicada:** Em `apps/frontend/src/components/accounts/AccountCard.tsx`, foi adicionada maquina de estado local com substatus `SUBMETENDO_ALLOWANCE` -> `CONFIRMANDO_ALLOWANCE` e fallback `ALLOWANCE_FALHOU`; ao confirmar o modal, o card exibe o substatus em tempo real.
@@ -429,7 +451,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AccountCard.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reaproveitar este estado local como base para acoplar a chamada real do endpoint de release sem perder feedback visual ao usuario.
 
-## [2026-03-22] — Fase 3.4.5: modal de confirmacao de allowance (side/scope + risco)
+## [2026-03-23] — Fase 3.4.5: modal de confirmacao de allowance (side/scope + risco)
 **Tipo:** Melhoria
 **Causa raiz:** O checklist 3.4 exigia preparar a UX de liberacao de allowance com confirmacao explicita antes da integracao de chamada backend.
 **Solucao aplicada:** `apps/frontend/src/components/accounts/AccountCard.tsx` virou client component e recebeu modal com campos `side` (BUY/SELL), `scope` (EXATO/MAX), aviso de risco e resumo dos parametros escolhidos; botao `Liberar allowance` abre o modal e nesta etapa apenas confirma/cancela localmente (sem request).
@@ -437,7 +459,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AccountCard.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Evoluir chamadas reais de allowance sobre este modal para manter consistencia de UX e reduzir risco de acoes sem confirmacao.
 
-## [2026-03-22] — Fase 3.4.4: aviso de signatureType=2 e extracao de AccountCard
+## [2026-03-23] — Fase 3.4.4: aviso de signatureType=2 e extracao de AccountCard
 **Tipo:** Melhoria
 **Causa raiz:** A fase 3.4 pedia desacoplar o card da `page.tsx` e incluir o aviso operacional para contas proxy wallet (`signatureType=2`) antes do fluxo de allowance interativo.
 **Solucao aplicada:** Criado `apps/frontend/src/components/accounts/AccountCard.tsx` para centralizar render do card (status, saldo, estrategias e toggle visual); `apps/frontend/src/app/dashboard/accounts/page.tsx` passou a importar o componente; adicionado aviso no card para `signatureType=2` com texto `allowance manual nao necessario`.
@@ -445,7 +467,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AccountCard.tsx`, `apps/frontend/src/app/dashboard/accounts/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter o card em componente dedicado para reduzir refatoracoes em cadeia ao evoluir substatus/modais da fase 3.4.
 
-## [2026-03-22] — Fase 3.4 inicial: cards de contas com semáforo de prontidão
+## [2026-03-23] — Fase 3.4 inicial: cards de contas com semáforo de prontidão
 **Tipo:** Melhoria
 **Causa raiz:** A página `/dashboard/accounts` precisava evoluir do scaffold para exibir informações operacionais mínimas por conta, incluindo status de prontidão visível para decisão rápida.
 **Solucao aplicada:** Em `apps/frontend/src/app/dashboard/accounts/page.tsx`, foi consolidada a listagem em cards com nome, endereço truncado, saldo formatado em USDC base units, estratégias ativas e toggle ON/OFF; também foi adicionado mapeamento de status de prontidão (`PRONTA_PARA_OPERAR`, `SALDO_INSUFICIENTE`, `CREDENCIAL_INVALIDA`) com semáforo verde/amarelo/vermelho e fallback `INDISPONIVEL`.
@@ -453,15 +475,15 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/app/dashboard/accounts/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter o card de conta como ponto único de estado operacional (saldo, prontidade e ativação) e evoluir novos estados da fase 3.4 sobre o mesmo contrato de dados.
 
-## [2026-03-22] — Fase 3.3 concluída: initClient com credenciais L2 e reuso validado
+## [2026-03-23] — Fase 3.3 concluída: initClient com credenciais L2 e reuso validado
 **Tipo:** Melhoria
 **Causa raiz:** O checklist da 3.3 exigia que `initClient` centralizasse o fluxo de credenciais (usar existentes quando presentes, derivar quando ausentes) e comprovasse ausência de rederivação na segunda chamada.
 **Solucao aplicada:** `initClient` passou a montar cliente autenticado L2 com cache em `clientsWithL2CredsByAccountId`; criada rotina L1 separada (`initL1ClientForDerivation`) para derivação inicial sem recursão; `getTradingClientWithCredentials` foi reduzido a wrapper de `initClient`; adicionada verificação `apps/backend/scripts/verify-init-client-l2-reuse.ts`.
-**Evidencia:** execução mostrou `same_client_instance=true`; `derived_at_after_first` mudou e `derived_at_after_second` ficou idêntico, confirmando que a segunda chamada não rederivou.
+**Evidência:** execução mostrou `same_client_instance=true`; `derived_at_after_first` mudou e `derived_at_after_second` ficou idêntico, confirmando que a segunda chamada não rederivou.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `apps/backend/scripts/verify-init-client-l2-reuse.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter derivação L1 isolada de inicialização L2 e validar idempotência de client por conta sempre que ajustar autenticação CLOB.
 
-## [2026-03-22] — Leitura dupla de saldo para proxy wallets (SDK + RPC)
+## [2026-03-23] — Leitura dupla de saldo para proxy wallets (SDK + RPC)
 **Tipo:** Correcao
 **Causa raiz:** Para proxy wallets (`signatureType=2`), o `getBalanceAllowance` do SDK CLOB podia retornar `0` por cache desatualizado mesmo com fundos reais.
 **Solucao aplicada:** Em `ClobService.getBalanceAllowance`, mantida leitura via SDK e adicionado fallback automático por RPC (`getUsdcBalanceViaRpc`) quando `asset_type=COLLATERAL`, `signatureType=2` e saldo SDK = `0`; logs adicionados para rastrear quando o fallback é usado.
@@ -469,7 +491,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em proxy wallets, tratar cache do CLOB como fonte secundária para saldo e manter fallback RPC para reconciliação automática.
 
-## [2026-03-22] — Prioridade de credenciais L2 via .env (conta 1)
+## [2026-03-23] — Prioridade de credenciais L2 via .env (conta 1)
 **Tipo:** Correcao
 **Causa raiz:** O fluxo não tinha como usar explicitamente credenciais L2 fornecidas no `.env` para a conta principal, dependendo apenas de banco/derivação SDK.
 **Solucao aplicada:** `configuration.ts` recebeu mapeamento `polymarket.account1.{apiKey,secret,passphrase}` usando `POLY_API_KEY_1`, `POLY_SECRET_1`, `POLY_PASSPHRASE_1`; `deriveCredentials()` passou a usar `.env` como fonte primária e persistir de forma best-effort no banco sem bloquear; credenciais da conta `cmn22gvm100006k9zc6edz0oq` foram zeradas para forçar repopulação com o novo fluxo.
@@ -477,7 +499,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/backend/src/config/configuration.ts`, `apps/backend/src/polymarket/clob.service.ts`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter fonte de credencial explícita por conta no config e documentar precedência (`.env` > banco > derivação SDK) para reduzir ambiguidades operacionais.
 
-## [2026-03-22] — Correcao de cache CLOB no balance/allowance
+## [2026-03-23] — Correcao de cache CLOB no balance/allowance
 **Tipo:** Correcao
 **Causa raiz:** `getBalanceAllowance` retornava `0` sem `updateBalanceAllowance` prévia — o cache do CLOB não era atualizado automaticamente para proxy wallets (`signatureType=2`).
 **Solucao aplicada:** Em `apps/backend/src/polymarket/clob.service.ts`, `client.updateBalanceAllowance(...)` passou a ser chamado imediatamente antes de `client.getBalanceAllowance(...)`; a mesma sequência foi aplicada nos scripts de diagnóstico que consultam balance diretamente.
@@ -485,7 +507,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `apps/backend/scripts/test-balance.ts`, `scripts/test-balance.ts`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Toda leitura de `balance/allowance` no CLOB deve chamar `updateBalanceAllowance` antes de `getBalanceAllowance`, inclusive em scripts de validação.
 
-## [2026-03-22] — Re-derivacao forcada de credenciais L2 da conta correta
+## [2026-03-23] — Re-derivacao forcada de credenciais L2 da conta correta
 **Tipo:** Correcao
 **Causa raiz:** Suspeita de que `encryptedApiKey/encryptedSecret/encryptedPassphrase` da conta `cmn22gvm100006k9zc6edz0oq` haviam sido derivadas em estado anterior inconsistente.
 **Solucao aplicada:** Credenciais L2 da conta foram zeradas no banco (`NULL`) e, na chamada seguinte de validacao, `deriveCredentials()` executou `createOrDeriveApiKey()` novamente; em seguida as credenciais foram persistidas como `PREENCHIDO` e `apiKeyDerivedAt` atualizado.
@@ -493,133 +515,133 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/backend/scripts/reset-l2-credentials.js`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Sempre que corrigir `walletAddress/signerAddress/signatureType` de uma conta existente, forcar reset e re-derivacao de credenciais L2 antes de validar readiness.
 
-## [2026-03-22] — Correcao critica: contas Polymarket do tipo proxy wallet (signatureType=2)
+## [2026-03-23] — Correcao critica: contas Polymarket do tipo proxy wallet (signatureType=2)
 **Tipo:** Correcao
 **Causa raiz:** As contas foram criadas no `polymarket.com` (proxy wallet/Gnosis Safe), mas parte do fluxo assumia comportamento de EOA (`signatureType=0`) e tentava `releaseAllowance` on-chain via `ethers`, causando falhas por gas/POL e sem ganho real para esse tipo de conta.
 **Solucao aplicada:** Validado `POLY_SIGNATURE_TYPE_1=2` no `.env`; mantido `ClobClient` autenticado com `signatureType` do banco e `funderAddress=walletAddress`; `getTradingReadiness` foi simplificado para o fluxo de proxy wallet (credenciais L2 + saldo) sem dependência de liberacao manual; `releaseAllowance` passou a no-op controlado para contas tipo 2 (retorna `txHashes: []`); endpoint foi ajustado para mensagem compatível com proxy wallet.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `apps/backend/src/accounts/accounts.controller.ts`, `scripts/verify-release-allowance-readiness.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Antes de implementar fluxos on-chain manuais, validar o tipo de assinatura real da conta (`signatureType`) e se o funder e proxy wallet gerenciados pela plataforma ja cobrem approvals no fluxo oficial.
 
-## [2026-03-22] — Fase 3.2: validacao de ALLOWANCE_PENDENTE no getTradingReadiness
+## [2026-03-23] — Fase 3.2: validacao de ALLOWANCE_PENDENTE no getTradingReadiness
 **Tipo:** Melhoria
 **Causa raiz:** Permanecia pendente no checklist a evidência objetiva de que `getTradingReadiness` bloqueia por allowance insuficiente.
 **Solucao aplicada:** Criado `apps/backend/scripts/verify-trading-readiness-allowance.ts` com validacao controlada (mock de `getBalanceAllowance`) para os cenarios BUY e SELL; ambos retornaram `ALLOWANCE_PENDENTE` com motivo claro de allowance abaixo; backend build validado.
 **Arquivos alterados:** `apps/backend/scripts/verify-trading-readiness-allowance.ts`, `apps/backend/src/polymarket/clob.service.spec.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reexecutar o script sempre que houver alteracao de regras de preflight (allowance/saldo) para manter o contrato de status consistente antes do frontend.
 
-## [2026-03-22] — Fase 3.2: validacao de getMidpoint/getOrderBook
+## [2026-03-23] — Fase 3.2: validacao de getMidpoint/getOrderBook
 **Tipo:** Melhoria
 **Causa raiz:** Restavam pendentes os checks de validacao dos metodos publicos de leitura de mercado no `ClobService`.
 **Solucao aplicada:** Criado `apps/backend/scripts/verify-clob-market-data.ts` para buscar token BTC ativo (priorizando BTC 5min e com fallback para BTC geral quando nao houver contrato 5min no momento), chamar `getMidpoint` e `getOrderBook` do `ClobService` e imprimir evidencias; validacao executada com sucesso (`midpoint_in_range=true`, `bids_is_array=true`, `asks_is_array=true`).
 **Arquivos alterados:** `apps/backend/scripts/verify-clob-market-data.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reutilizar o script de verificacao sempre que houver ajuste em wrappers publicos de market data, preservando evidencia objetiva antes de marcar checklist.
 
-## [2026-03-22] — Fase 3.2.11: cancelOrder/getOpenOrders no ClobService
+## [2026-03-23] — Fase 3.2.11: cancelOrder/getOpenOrders no ClobService
 **Tipo:** Melhoria
 **Causa raiz:** Restavam no checklist os métodos de gerenciamento e consulta de ordens abertas por conta no CLOB autenticado.
 **Solucao aplicada:** Implementados `cancelOrder(accountId, orderId)` e `getOpenOrders(accountId)` em `apps/backend/src/polymarket/clob.service.ts`, reutilizando cliente autenticado por conta e normalizando resposta; ajustada chamada de cancelamento para payload compatível com o SDK instalado; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Ao integrar métodos do SDK, validar assinatura tipada localmente e mapear payload de forma compatível antes de consolidar wrapper de domínio.
 
-## [2026-03-22] — Fase 3.2.10: placeOrder com preflight, nonce/salt e orderID canônico
+## [2026-03-23] — Fase 3.2.10: placeOrder com preflight, nonce/salt e orderID canônico
 **Tipo:** Melhoria
 **Causa raiz:** O checklist da fase 3.2 exigia completar envio de ordens com regras de segurança operacionais (readiness, base units, unicidade e persistência de identificação).
 **Solucao aplicada:** Implementado `placeOrder(accountId, orderParams)` no `ClobService` com gate obrigatório de `getTradingReadiness`, `requiredAmount` em base units string, criação de ordem com `nonce=0`, verificação de `salt` e retry único em `INVALID_ORDER_DUPLICATED` (novo salt); `orderID` da Polymarket passou a ser persistido em `BotLog.metadata` como referência canônica da ordem.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Centralizar o envio de ordens neste método para garantir que todo fluxo passe pelo mesmo preflight e política de unicidade.
 
-## [2026-03-22] — Fase 3.2.9: getSpread/getTickSize/getFeeRate no ClobService
+## [2026-03-23] — Fase 3.2.9: getSpread/getTickSize/getFeeRate no ClobService
 **Tipo:** Melhoria
 **Causa raiz:** O mini-bloco seguinte da fase 3.2 exigia completar leitura de parâmetros de mercado necessários para execução de ordens com preço/fee corretos.
 **Solucao aplicada:** Implementados `getSpread(tokenId)`, `getTickSize(tokenId)` e `getFeeRate(tokenId)` em `apps/backend/src/polymarket/clob.service.ts` com validação de `tokenId`, normalização defensiva de respostas e uso de `getFeeRateBps()` do SDK para o wrapper `getFeeRate`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em wrappers de métodos públicos, manter contratos internos estáveis e mapear diferenças de naming do SDK (`getFeeRateBps`) para o domínio do projeto (`getFeeRate`).
 
-## [2026-03-22] — Fase 3.2.8: getOrderBook/getMidpoint no ClobService
+## [2026-03-23] — Fase 3.2.8: getOrderBook/getMidpoint no ClobService
 **Tipo:** Melhoria
-**Causa raiz:** O mini-bloco seguinte da fase 3.2 exigia disponibilizar leitura pública de orderbook e midpoint por token.
-**Solucao aplicada:** Implementados `getOrderBook(tokenId)` e `getMidpoint(tokenId)` em `apps/backend/src/polymarket/clob.service.ts`, com validação de entrada, cliente público CLOB, normalização de retorno e conversão segura do midpoint para `number`; build validado com `pnpm --filter backend build`.
+**Causa:** O mini-bloco seguinte da fase 3.2 exigia disponibilizar leitura pública de orderbook e midpoint por token.
+**Solução:** Implementados `getOrderBook(tokenId)` e `getMidpoint(tokenId)` em `apps/backend/src/polymarket/clob.service.ts`, com validação de entrada, cliente público CLOB, normalização de retorno e conversão segura do midpoint para `number`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em wrappers de métodos públicos do SDK, manter extração/normalização defensiva para campos `any` e padronizar contrato interno tipado.
 
-## [2026-03-22] — Fase 3.2.7: endpoint protegido de liberação de allowance
+## [2026-03-23] — Fase 3.2.7: endpoint protegido de liberação de allowance
 **Tipo:** Melhoria
 **Causa raiz:** Após implementar `releaseAllowance` no serviço, faltava expor a ação operacional via rota protegida para uso da dashboard.
 **Solucao aplicada:** Criado DTO `ReleaseAllowanceDto` com validação; `AccountsController` recebeu `POST /accounts/:id/allowance/release` protegido por `JwtAuthGuard`, validando conta existente e chamando `ClobService.releaseAllowance`; `AccountsModule` atualizado para prover `ClobService`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/accounts/dto/release-allowance.dto.ts`, `apps/backend/src/accounts/accounts.controller.ts`, `apps/backend/src/accounts/accounts.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Ao criar método de serviço que será acionado pela UI, já definir DTO + rota protegida no mesmo mini-bloco para evitar lacuna entre backend e dashboard.
 
-## [2026-03-22] — Fase 3.2.6: releaseAllowance(accountId, params) on-chain no backend
+## [2026-03-23] — Fase 3.2.6: releaseAllowance(accountId, params) on-chain no backend
 **Tipo:** Melhoria
 **Causa raiz:** O próximo item da fase 3.2 exigia permitir liberação de allowance diretamente pelo backend para suportar ação de "Liberar allowance" na dashboard.
 **Solucao aplicada:** Implementado `releaseAllowance(accountId, params)` em `apps/backend/src/polymarket/clob.service.ts`; para BUY usa `approve` no USDC (`EXATO`/`MAX`), para SELL usa `setApprovalForAll` no CTF; seleção de spender por `negRisk` (`CTF_EXCHANGE`/`NEG_RISK_EXCHANGE`); aguarda 1 confirmação e retorna `txHash`; `configuration.ts` passou a expor `blockchain.rpcUrl`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `apps/backend/src/config/configuration.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter aprovação on-chain encapsulada no backend com validação de signer/funder e nunca expor private key ao frontend.
 
-## [2026-03-22] — Alinhamento Polymarket: amount base units, nonce/salt/orderID e erro de domínio
+## [2026-03-23] — Alinhamento Polymarket: amount base units, nonce/salt/orderID e erro de domínio
 **Tipo:** Melhoria
 **Causa raiz:** Foram identificadas ambiguidades no contrato de `requiredAmount`, na estratégia de unicidade de ordem e no mapeamento de conta inexistente dentro do readiness.
 **Solucao aplicada:** `getTradingReadiness` passou a tratar conta inexistente como erro de domínio (não `CREDENCIAL_INVALIDA`); `BLUEPRINT.md` e `CHECK_LIST.md` foram refinados para fixar `requiredAmount` em base units string, `nonce="0"` com `salt` aleatório por ordem e persistência de `orderID` como referência canônica.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `BLUEPRINT.md`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Sempre que houver ambiguidade entre wrapper interno e API oficial, registrar contrato explícito no blueprint + checklist antes de avançar para implementação de ordens.
 
-## [2026-03-22] — Fase 3.2.5: getTradingReadiness(accountId, orderParams)
+## [2026-03-23] — Fase 3.2.5: getTradingReadiness(accountId, orderParams)
 **Tipo:** Melhoria
 **Causa raiz:** Faltava implementar no ClobService a decisão de prontidão por conta antes de ordens, conforme nova regra de allowance/preflight.
 **Solucao aplicada:** Implementado `getTradingReadiness(accountId, orderParams)` em `apps/backend/src/polymarket/clob.service.ts`, com validação de entrada, consulta de balance/allowance via `getBalanceAllowance`, comparação por `BigInt` e retorno de status (`PRONTA_PARA_OPERAR`, `ALLOWANCE_PENDENTE`, `SALDO_BAIXO`, `CREDENCIAL_INVALIDA`); build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reutilizar este método como gate único de preflight em `placeOrder` para garantir consistência de bloqueio por saldo/allowance.
 
-## [2026-03-22] — Fase 3.2.4: getBalanceAllowance(accountId, params) no ClobService
+## [2026-03-23] — Fase 3.2.4: getBalanceAllowance(accountId, params) no ClobService
 **Tipo:** Melhoria
 **Causa raiz:** O checklist da fase 3.2 exigia consultar saldo/allowance do funder por conta para suportar preflight de execução e status de prontidão.
 **Solucao aplicada:** Implementado `getBalanceAllowance(accountId, params)` em `apps/backend/src/polymarket/clob.service.ts`, com validação de `tokenId` para ativo `CONDITIONAL`, mapeamento para parâmetros do SDK e retorno padronizado com `balance` e `allowance`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reaproveitar tipos de parâmetro/retorno do próprio método no serviço para reduzir divergência entre wrapper local e SDK oficial.
 
-## [2026-03-22] — Fase 3.2.3: deriveCredentials(accountId) no ClobService
+## [2026-03-23] — Fase 3.2.3: deriveCredentials(accountId) no ClobService
 **Tipo:** Melhoria
 **Causa raiz:** O item seguinte da fase 3.2 exigia expor no serviço CLOB a derivação de credenciais L2 por conta via SDK oficial.
 **Solucao aplicada:** Implementado `deriveCredentials(accountId)` em `apps/backend/src/polymarket/clob.service.ts`, chamando `createOrDeriveApiKey()` sobre o cliente inicializado da conta e retornando `{ apiKey, secret, passphrase }`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter derivação de credenciais encapsulada no ClobService para reduzir acoplamento e evitar lógica duplicada em módulos de execução.
 
-## [2026-03-22] — Fase 3.2.2: initClient(accountId) no ClobService
+## [2026-03-23] — Fase 3.2.2: initClient(accountId) no ClobService
 **Tipo:** Melhoria
 **Causa raiz:** O próximo item da fase 3.2 exigia inicializar o `ClobClient` por conta com dados reais do banco, preparando derivação L1->L2 das próximas etapas.
 **Solucao aplicada:** Implementado `initClient(accountId)` em `apps/backend/src/polymarket/clob.service.ts` com leitura de configuração via `ConfigService`, credenciais internas via `AccountsService`, validação de `signerAddress` contra a private key e cache por conta; adicionado método interno `getTradingCredentials(accountId)` no `AccountsService`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `apps/backend/src/accounts/accounts.service.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em integrações por conta, validar consistência de signer antes de cachear cliente para evitar erro silencioso de assinatura.
 
-## [2026-03-22] — Fase 3.1.6: verificação do GET /accounts sem vazamento de segredo
+## [2026-03-23] — Fase 3.1.6: verificação do GET /accounts sem vazamento de segredo
 **Tipo:** Melhoria
 **Causa raiz:** Faltava confirmar no checklist que a listagem de contas retorna apenas dados públicos, sem private key ou campos sensíveis.
 **Solucao aplicada:** Executado `scripts/verify-get-accounts-no-secrets.ps1`; evidências: `accounts_count=1`, `has_sensitive_fields=False` e chaves retornadas `id,name,walletAddress,signerAddress,signatureType,isActive,createdAt`.
 **Arquivos alterados:** `scripts/verify-get-accounts-no-secrets.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Manter script de verificação de contrato para endpoints sensíveis e rodar antes de marcar validações de segurança no checklist.
 
-## [2026-03-22] — Fase 3.1.5: verificação do POST /accounts com chave encriptada
+## [2026-03-23] — Fase 3.1.5: verificação do POST /accounts com chave encriptada
 **Tipo:** Melhoria
 **Causa raiz:** Faltava evidenciar no checklist que o endpoint protegido de criação de conta funciona e persiste private key apenas em formato encriptado.
 **Solucao aplicada:** Validado `POST /accounts` sem token retornando `401`; com JWT válido, conta criada com sucesso (`id=cmn1rp82s0000c8aibolbe6m3`) sem campos sensíveis na resposta; verificado no banco que `encryptedKey` está presente e em formato cifrado (`3` partes separadas por `.`).
 **Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Sempre validar endpoints sensíveis em três camadas: autorização (401 sem token), contrato de resposta (sem segredo) e persistência cifrada no banco.
 
-## [2026-03-22] — Fase 3.1.4: DTOs de contas com class-validator
+## [2026-03-23] — Fase 3.1.4: DTOs de contas com class-validator
 **Tipo:** Melhoria
 **Causa raiz:** O checklist da fase 3.1 exigia formalizar validação de entrada com DTOs em vez de validação manual no controller.
 **Solucao aplicada:** Criados `CreateAccountDto` e `AccountIdParamDto` com `class-validator`/`class-transformer`; `AccountsController` foi atualizado para usar `ValidationPipe` nas rotas, removendo validações manuais e mantendo proteção por `JwtAuthGuard`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/accounts/dto/create-account.dto.ts`, `apps/backend/src/accounts/dto/account-id-param.dto.ts`, `apps/backend/src/accounts/accounts.controller.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em novos endpoints, criar DTOs primeiro e evitar validações ad-hoc no controller para manter consistência e reaproveitamento.
 
-## [2026-03-22] — Fase 3.1.3: AccountsController com rotas protegidas por JWT
+## [2026-03-23] — Fase 3.1.3: AccountsController com rotas protegidas por JWT
 **Tipo:** Melhoria
 **Causa raiz:** A fase 3.1 exigia expor CRUD de contas via HTTP, protegido por autenticação JWT, antes da criação dos DTOs validados.
 **Solucao aplicada:** Criado `apps/backend/src/accounts/accounts.controller.ts` com rotas `POST /accounts`, `GET /accounts`, `GET /accounts/:id` e `PATCH /accounts/:id/toggle-active`, protegido por `JwtAuthGuard`; `AccountsModule` atualizado com controller e `AppModule` passou a importar `AccountsModule`; build validado com `pnpm --filter backend build`.
 **Arquivos alterados:** `apps/backend/src/accounts/accounts.controller.ts`, `apps/backend/src/accounts/accounts.module.ts`, `apps/backend/src/accounts/accounts.service.ts`, `apps/backend/src/app.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em novos módulos REST, registrar controller no módulo e importar o módulo no `AppModule` na mesma etapa para garantir rotas ativas no runtime.
 
-## [2026-03-22] — Fase 3.1.2: AccountsService com criptografia de private key
+## [2026-03-23] — Fase 3.1.2: AccountsService com criptografia de private key
 **Tipo:** Melhoria
 **Causa raiz:** A fase de autenticacao backend exigia implementar validacao de credenciais antes de JWT strategy e controller de login.
 **Solucao aplicada:** Criado `apps/backend/src/auth/auth.service.ts` com metodo `validateUser(username, password)` lendo credenciais via `ConfigService`; aplicado `timingSafeEqual` para comparacao segura; `AuthService` registrado no `AuthModule`; build validado com `pnpm --filter backend build`.

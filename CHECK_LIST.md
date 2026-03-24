@@ -269,8 +269,8 @@
   ```typescript
   { direction: 'UP' | 'DOWN' | 'SKIP', confidence: number, signals: {...} }
   ```
-- [ ] **Verificar:** `analyze()` retorna objeto válido com confiança entre 0 e 1
-- [ ] **Verificar:** quando BTC subiu 0.3% nos últimos 2 candles, sinal retorna `UP`
+- [x] **Verificar:** `analyze()` retorna objeto válido com confiança entre 0 e 1
+- [x] **Verificar:** quando BTC subiu 0.3% nos últimos 2 candles, sinal retorna `UP`
 
 ### 5.2 — Btc5minStrategy
 - [ ] Criar `src/strategies/btc5min/btc5min.strategy.ts`
