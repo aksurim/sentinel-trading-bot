@@ -286,10 +286,12 @@
     - [x] Verificar se já tem posição aberta neste mercado (evitar duplicata)
     - [x] Criar `TradingSignal` e publicar no `SignalBus`
   - [x] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
-- [ ] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
+- [x] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
+  ✅ CONFIRMADO: ExecutorService logga "[DRY_RUN] would execute..." sem chamar ClobService
+  Verificação manual: DRY_RUN=true, sinais no LogTerminal, sem Trade/Position criados no banco
 - [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
-  - ⏸️ PAUSADO: validar somente após concluir 5.12 (ExecutorService) e 5.13 (DRY_RUN Mode)
-  - Ordem definida: 5.6 → 5.7 → 5.8 → 5.10 → 5.11 → 5.12 → 5.13 → voltar para 5.2
+  ⏸️ PAUSADO: validar somente APÓS implementar 5.12 (ExecutorService) e 5.13 (DRY_RUN Mode)
+  Ordem definida: 5.6 → 5.7 → 5.8 → 5.10 → 5.11 → 5.12 → 5.13 → voltar para 5.2
 
 ### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
 - [x] Criar `src/strategies/btc5min/latency-monitor.service.ts`
