@@ -241,6 +241,19 @@ export class DashboardGateway
     this.server.to(room).emit(POSITION_EARLY_EXIT_EVENT, payload);
   }
 
+  emitLatencyUpdate(payload: {
+    lagCurrentMs: number;
+    lagViable: boolean;
+    executionBudgetMs: number;
+    estimatedOraclePrice: number;
+    oracleProbabilityUpdate: number;
+    lagHistory: number[];
+    timestamp: number;
+  }): void {
+    // Broadcast para todos os clientes conectados
+    this.server.emit('latency:update', payload);
+  }
+
   private async broadcastHeartbeatStatus(): Promise<void> {
     const statuses = this.heartbeatService.getAllHeartbeatStatuses();
 

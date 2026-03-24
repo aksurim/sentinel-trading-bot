@@ -345,13 +345,13 @@
 - [x] **Verificar:** `npx prisma studio` mostra novos campos na tabela Position
 
 ### 5.9 — Dashboard: Painel de Latência
-- [ ] Criar `src/components/dashboard/LatencyPanel.tsx`
-- [ ] Mostrar: lag atual em ms, badge Viável/Aguardando, margem de execução
-- [ ] Mostrar: preços Binance | Bitstamp | Coinbase | Oracle estimado
-- [ ] Sparkline dos últimos 20 lags
-- [ ] Evento Socket.io `latency:update` (emitir a cada 2s no DashboardGateway)
-- [ ] Evento Socket.io `position:early_exit` (emitir quando saída antecipada)
-- [ ] **Verificar:** painel atualiza em tempo real sem refresh
+- [x] Criar `src/components/dashboard/LatencyPanel.tsx`
+- [x] Mostrar: lag atual em ms, badge Viável/Aguardando, margem de execução
+- [x] Mostrar: preços Binance | Bitstamp | Coinbase | Oracle estimado
+- [x] Sparkline dos últimos 20 lags
+- [x] Evento Socket.io `latency:update` (emitir a cada 2s no DashboardGateway)
+- [x] Evento Socket.io `position:early_exit` (emitir quando saída antecipada)
+- [x] **Verificar:** painel atualiza em tempo real sem refresh
 
 ### 5.10 — SignalBus (era 5.3)
 - [x] Criar `src/strategies/signal-bus.service.ts`
