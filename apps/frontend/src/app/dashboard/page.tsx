@@ -3,13 +3,34 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { BtcPriceChart } from '@/components/charts/BtcPriceChart';
+import { LatencyPanel } from '@/components/dashboard/LatencyPanel';
+import { ActivePositions } from '@/components/dashboard/ActivePositions';
+import { SignalFeed } from '@/components/dashboard/SignalFeed';
+import { LogTerminal } from '@/components/terminal/LogTerminal';
 
 /**
- * Dashboard Overview Page
- * Página principal da dashboard com 5 componentes em grid 3 colunas:
- * - Col 1 (40%): BtcPriceChart + LatencyPanel
- * - Col 2 (35%): ActivePositions + SignalFeed
- * - Col 3 (25%): LogTerminal
+ * Dashboard Overview Page (/dashboard)
+ * 
+ * FASE 6.2 — Página Overview — Cockpit Operacional
+ * 
+ * Grid 3 Colunas:
+ * - Coluna 1 (40%): BtcPriceChart + LatencyPanel
+ * - Coluna 2 (35%): ActivePositions + SignalFeed
+ * - Coluna 3 (25%): LogTerminal
+ * 
+ * O operador consegue responder 6 perguntas críticas em < 10 segundos:
+ * 1. O bot está funcionando? (TopBar + LogTerminal)
+ * 2. Tenho posições abertas? (ActivePositions)
+ * 3. O lag está viável? (LatencyPanel)
+ * 4. Qual foi o último sinal? (SignalFeed)
+ * 5. Houve erros? (LogTerminal filtrado)
+ * 6. Quanto ganhei/perdi? (StatusBar)
+ * 
+ * HISTÓRICO:
+ * - Criado: 2026-03-24
+ * - Etapa: 6.2 Overview (Coluna principal da dashboard)
+ * - Status: ✅ Grid integrado com 5 componentes
  */
 export default function DashboardPage() {
   const { data: session, status } = useSession();
@@ -35,63 +56,31 @@ export default function DashboardPage() {
 
   return (
     <div className="w-full h-full flex flex-col gap-4">
-      {/* Seção de teste: Layout funcional */}
-      <div className="text-center py-8">
-        <h1 className="text-3xl font-bold bg-gradient-to-r from-green-400 to-cyan-400 bg-clip-text text-transparent mb-2">
-          SENTINEL DASHBOARD
-        </h1>
-        <p className="text-slate-400 mb-6">Fase 6: Overview — Componentes em Desenvolvimento</p>
-
-        {/* Grid 3 colunas (será preenchido com componentes reais) */}
-        <div className="grid grid-cols-12 gap-4 mt-8">
-          {/* Coluna 1: BtcPriceChart + LatencyPanel (40%) */}
-          <div className="col-span-12 lg:col-span-5 flex flex-col gap-4">
-            <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 h-96 flex items-center justify-center">
-              <div className="text-slate-500">
-                <p className="text-sm">📊 BtcPriceChart</p>
-                <p className="text-xs text-slate-600">TradingView Lightweight Charts — Em breve</p>
-              </div>
-            </div>
-            <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 h-auto min-h-48 flex items-center justify-center">
-              <div className="text-slate-500">
-                <p className="text-sm">📡 LatencyPanel</p>
-                <p className="text-xs text-slate-600">Monitoramento de Latência — Em breve</p>
-              </div>
-            </div>
+      {/* Grid 3 Colunas - Overview Principal */}
+      <div className="grid grid-cols-12 gap-4 flex-1 min-h-0">
+        {/* COLUNA 1 (40%): BtcPriceChart + LatencyPanel */}
+        <div className="col-span-12 lg:col-span-5 flex flex-col gap-4 min-h-0">
+          <div className="flex-1 min-h-0">
+            <BtcPriceChart />
           </div>
-
-          {/* Coluna 2: ActivePositions + SignalFeed (35%) */}
-          <div className="col-span-12 lg:col-span-4 flex flex-col gap-4">
-            <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 h-56 flex items-center justify-center">
-              <div className="text-slate-500">
-                <p className="text-sm">📈 ActivePositions</p>
-                <p className="text-xs text-slate-600">Posições Abertas — Em breve</p>
-              </div>
-            </div>
-            <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 h-56 flex items-center justify-center">
-              <div className="text-slate-500">
-                <p className="text-sm">⚡ SignalFeed</p>
-                <p className="text-xs text-slate-600">Feed de Sinais — Em breve</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Coluna 3: LogTerminal (25%) */}
-          <div className="col-span-12 lg:col-span-3">
-            <div className="bg-slate-800 border border-slate-700 rounded-lg p-4 h-96 md:h-[544px] flex items-center justify-center">
-              <div className="text-slate-500">
-                <p className="text-sm">📝 LogTerminal</p>
-                <p className="text-xs text-slate-600">Terminal de Logs — Em breve</p>
-              </div>
-            </div>
+          <div className="flex-1 min-h-0 overflow-auto">
+            <LatencyPanel />
           </div>
         </div>
 
-        {/* Nota sobre sessão */}
-        <div className="mt-8 p-4 bg-slate-800 border border-slate-700 rounded-lg">
-          <p className="text-sm text-slate-400">
-            Sessão autenticada: <span className="text-green-400">{session?.user?.email}</span>
-          </p>
+        {/* COLUNA 2 (35%): ActivePositions + SignalFeed */}
+        <div className="col-span-12 lg:col-span-4 flex flex-col gap-4 min-h-0">
+          <div className="flex-1 min-h-0 overflow-auto">
+            <ActivePositions />
+          </div>
+          <div className="flex-1 min-h-0 overflow-auto">
+            <SignalFeed />
+          </div>
+        </div>
+
+        {/* COLUNA 3 (25%): LogTerminal */}
+        <div className="col-span-12 lg:col-span-3 min-h-0">
+          <LogTerminal />
         </div>
       </div>
     </div>
