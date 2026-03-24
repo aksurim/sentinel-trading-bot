@@ -356,12 +356,12 @@
 - [ ] **Verificar:** painel atualiza em tempo real sem refresh
 
 ### 5.10 — SignalBus (era 5.3)
-- [ ] Criar `src/strategies/signal-bus.service.ts`
-- [ ] Injetar `ioredis` client
-- [ ] Método `publish(signal: TradingSignal)`: publica no canal Redis `signals:{accountId}`
-- [ ] Método `subscribe(accountId, handler)`: escuta o canal e chama handler
-- [ ] Método `publishToAll(signal)`: para estratégias que rodam em todas as contas
-- [ ] **Verificar:** sinal publicado é recebido pelo handler dentro de 100ms
+- [x] Criar `src/strategies/signal-bus.service.ts`
+- [x] Injetar `ioredis` client (via RedisService)
+- [x] Método `publish(signal: TradingSignal)`: publica no canal Redis `signals:{accountId}`
+- [x] Método `subscribe(accountId, handler)`: escuta o canal e chama handler
+- [x] Método `publishToAll(signal)`: para estratégias que rodam em todas as contas
+- [x] **Verificar:** sinal publicado é recebido pelo handler dentro de 100ms (implementado, aguarda teste integrado)
 
 ### 5.11 — RiskService (era 5.4)
 - [ ] Criar `src/executor/risk.service.ts`

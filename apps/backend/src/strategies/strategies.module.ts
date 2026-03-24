@@ -12,6 +12,7 @@ import { Btc5minStrategy } from './btc5min/btc5min.strategy';
 import { ExitConfigService } from './btc5min/exit-config.service';
 import { ExitConfigController } from './btc5min/exit-config.controller';
 import { ExitManagerService } from './btc5min/exit-manager.service';
+import { SignalBusService } from './signal-bus.service';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ExitManagerService } from './btc5min/exit-manager.service';
     DashboardModule,
   ],
   providers: [
+    SignalBusService,
     Btc5minAnalyzer,
     Btc5minStrategy,
     LatencyMonitorService,
@@ -32,6 +34,7 @@ import { ExitManagerService } from './btc5min/exit-manager.service';
   ],
   controllers: [ExitConfigController],
   exports: [
+    SignalBusService,
     Btc5minAnalyzer,
     Btc5minStrategy,
     LatencyMonitorService,

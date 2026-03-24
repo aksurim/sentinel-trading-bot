@@ -3,6 +3,42 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Implementado SignalBusService (Fase 5.10)
+
+**Tipo:** Implementação de Infraestrutura
+
+**Escopo:**
+Criar serviço de event bus para publicação e subscrição de sinais de trading.
+Sistema funciona com Redis como backend e handlers locais em memória.
+
+**Implementação:**
+- `src/strategies/signal-bus.service.ts` — 160 linhas
+- Métodos:
+  - `publish(signal: TradingSignal)` — publica para conta específica
+  - `publishToAll(signal)` — broadcast para todas as contas
+  - `subscribe(accountId, handler)` — registra listener local
+  - `subscribeBroadcast(handler)` — registra listener para broadcast
+  - `getSubscriptionCount(accountId?)` — para testes/debug
+  - `clearAllSubscriptions()` — cleanup em shutdown
+
+**Recursos:**
+- Persistência em Redis por 30s (auditoria)
+- Handlers síncronos com tratamento de erro
+- Unsubscribe automático (retorna função)
+- Logging estruturado com Logger NestJS
+
+**Integração:**
+- StrategiesModule: providers + exports configurados
+- Disponível para injetar em RiskService, ExecutorService, etc.
+- Build ✅ passou sem erros
+
+**Status:** ✅ Concluído
+- Arquivo criado e compilado
+- Registrado em StrategiesModule
+- Pronto para usar em 5.11
+
+---
+
 ## [2026-03-24] — Migration: Campos de Latência e Exit Manager (Fase 5.8)
 
 **Tipo:** Database Migration
