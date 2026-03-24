@@ -46,6 +46,9 @@ export default () => ({
     btc5minMinConfidence: Number(process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
     arbMinProfitPct: Number(process.env.ARB_MIN_PROFIT_PCT ?? 0.03),
   },
+  executor: {
+    dryRun: process.env.DRY_RUN === 'true',
+  },
   latency: {
     loopIntervalMs: Number(process.env.LATENCY_LOOP_INTERVAL_MS ?? 2000),
     minDivergencePct: Number(process.env.LATENCY_MIN_DIVERGENCE_PCT ?? 0.1),

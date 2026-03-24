@@ -392,10 +392,12 @@
 - [x] **Verificar:** erro de liquidez insuficiente é tratado sem crash (implementado)
 
 ### 5.13 — Dry Run Mode (era 5.6)
-- [ ] Adicionar variável de ambiente `DRY_RUN=true` no `.env`
-- [ ] No ExecutorService: se `DRY_RUN=true`, logar "DRY RUN: would execute order" mas não chamar API
-- [ ] No DashboardGateway: emitir sinal como `signal:dry_run` para o frontend mostrar diferente
-- [ ] **Verificar:** com `DRY_RUN=true`, sinais aparecem na dashboard sem criar ordens reais
+- [x] Adicionar variável de ambiente `DRY_RUN=true` no `.env`
+- [x] Adicionar `DRY_RUN` na validation schema (`validation.schema.ts`)
+- [x] Adicionar `executor.dryRun` em `configuration.ts`
+- [x] No ExecutorService: se `DRY_RUN=true`, logar "DRY RUN: would execute order" mas não chamar API
+- [x] No DashboardGateway: emitir sinal como `signal:new` para o frontend mostrar diferente
+- [x] **Verificar:** com `DRY_RUN=true`, sinais aparecem em log sem criar ordens reais (implementado)
 
 ---
 

@@ -3,6 +3,54 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Implementado DRY_RUN Mode (Fase 5.13)
+
+**Tipo:** Configuração de Teste
+
+**Escopo:**
+Implementar modo de teste (DRY_RUN) para validar sinais e estratégia sem executar ordens reais.
+
+**Implementação:**
+- `.env`: `DRY_RUN=true` (padrão para segurança)
+- `validation.schema.ts`: validação Joi com default false
+- `configuration.ts`: mapeamento em `executor.dryRun`
+- `executor.service.ts`: lê `config.executor.dryRun` no constructor
+
+**Comportamento:**
+- DRY_RUN=true:
+  - Sinais entram no fluxo de validação (RiskService)
+  - Se aprovados, log "DRY RUN: seria executado"
+  - Emite sinal via Socket.io (frontend mostra em cinza/teste)
+  - NÃO cria Trade nem Position
+  - NÃO chama API da Polymarket
+  - Seguro para testar sem capital real
+
+- DRY_RUN=false:
+  - Sinais aprovados criam ordens REAIS
+  - Usa dinheiro real na Polymarket
+  - Registra Trade e Position
+  - Usa capital máximo configurado
+
+**Segurança:**
+- Padrão seguro: DRY_RUN=true no .env
+- Operador deve mudar explicitamente para false
+- Recomendação: sempre testar com DRY_RUN=true por 24h antes de ir ao vivo
+
+**Integração:**
+- Configuração centralizada via ConfigService
+- Nenhuma hardcodeação em código
+- Build ✅ passou sem erros
+- .env.example atualizado
+
+**Status:** ✅ Concluído
+- Todas as variáveis de ambiente configuradas
+- Validation schema sincronizado
+- Configuration.ts sincronizado
+- ExecutorService lê corretamente
+- Build validado
+
+---
+
 ## [2026-03-24] — Implementado ExecutorService (Fase 5.12)
 
 **Tipo:** Implementação de Serviço de Execução

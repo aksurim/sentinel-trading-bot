@@ -53,7 +53,7 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     private readonly riskService: RiskService,
     private readonly dashboardGateway: DashboardGateway
   ) {
-    this.dryRunMode = this.configService.get<boolean>('DRY_RUN', false);
+    this.dryRunMode = this.configService.get<boolean>('executor.dryRun', false);
   }
 
   onModuleInit() {
