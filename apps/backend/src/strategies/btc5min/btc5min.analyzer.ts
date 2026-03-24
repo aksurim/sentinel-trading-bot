@@ -178,6 +178,23 @@ export class Btc5minAnalyzer {
   }
 
   private async calculateSignal1(marketContext: MarketContext): Promise<SignalResult> {
+    // ===== Verificação crítica: lag viável? =====
+    const lagViableStr = await this.redisService.get('lag:viable');
+    const lagViable = lagViableStr === 'true';
+
+    if (!lagViable) {
+      return {
+        direction: 'SKIP',
+        strength: 0,
+        reason: 'Latência insuficiente para entrada segura (lag:viable=false).',
+        metadata: {
+          lagViable,
+          reason: 'Lag abaixo do mínimo viável',
+        },
+      };
+    }
+
+    // ===== Preço BTC ao vivo =====
     const livePriceValue = await this.redisService.get('btc:price:live');
     const livePrice = this.parseRedisJsonNumber(livePriceValue);
 
@@ -185,11 +202,13 @@ export class Btc5minAnalyzer {
       return this.emptySignal('Preco BTC ao vivo indisponivel no Redis.');
     }
 
+    // ===== Preço de referência do contrato =====
     const referencePrice = await this.resolveReferencePrice(marketContext);
     if (!Number.isFinite(referencePrice)) {
       return this.emptySignal('Preco de referencia do contrato indisponivel.');
     }
 
+    // ===== Calcular delta =====
     const deltaPct = ((livePrice - referencePrice) / referencePrice) * 100;
     const deltaAbs = Math.abs(deltaPct);
     const threshold = 0.15;
@@ -207,17 +226,56 @@ export class Btc5minAnalyzer {
       };
     }
 
+    // ===== Calcular direção base =====
     const direction: SignalDirection = deltaPct > 0 ? 'UP' : 'DOWN';
-    const strength = this.clamp01(deltaAbs / 0.5);
+    let strength = this.clamp01(deltaAbs / 0.5);
+
+    // ===== Aplicar LAG MULTIPLIER =====
+    // Quanto mais margem de tempo restante, maior a confiança
+    const lagStatsStr = await this.redisService.get('lag:stats');
+    let lagMultiplier = 1.0;
+    if (lagStatsStr) {
+      try {
+        const lagStats = JSON.parse(lagStatsStr) as { current: number; max: number };
+        // Se lag atual está perto do máximo histórico, mais confiança
+        const lagRatio = Math.min(lagStats.current / Math.max(lagStats.max, 1000), 1.0);
+        lagMultiplier = 0.8 + lagRatio * 0.2; // Range: 0.8 a 1.0
+      } catch {
+        // Manter multiplier padrão
+      }
+    }
+
+    strength = this.clamp01(strength * lagMultiplier);
+
+    // ===== Aplicar ORACLE BONUS =====
+    // Se oracle provavelmente vai atualizar (probability > 0.5), +20% confiança
+    const oracleDataStr = await this.redisService.get('oracle:update_probability');
+    let oracleBonus = 0;
+    if (oracleDataStr) {
+      try {
+        const oracleData = JSON.parse(oracleDataStr) as { probability: number };
+        if (oracleData.probability > 0.5) {
+          oracleBonus = 0.2; // +20%
+        }
+      } catch {
+        // Manter bonus padrão
+      }
+    }
+
+    strength = this.clamp01(strength + oracleBonus);
 
     return {
       direction,
       strength,
-      reason: 'Movimento de lag detectado entre Binance e referencia do contrato.',
+      reason: 'Movimento de lag detectado com validação de latência e oracle.',
       metadata: {
         livePrice,
         referencePrice,
         deltaPct,
+        lagViable,
+        lagMultiplier,
+        oracleBonus,
+        finalStrength: strength,
       },
     };
   }

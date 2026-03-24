@@ -308,11 +308,11 @@
 - [x] **Verificar:** falha de Bitstamp/Coinbase não para o serviço
 
 ### 5.5 — Refatorar Sinal 1 do Analyzer (usar LatencyMonitor + OracleTracker)
-- [ ] Atualizar `btc5min.analyzer.ts` — método `calcularSinal1()`
-- [ ] Se `lag:viable = false` → sinal 1 retorna strength=0 (sem entrada)
-- [ ] Aplicar `lagMultiplier`: quanto mais margem de tempo, mais confiança
-- [ ] Aplicar `oracleBonus`: +20% se oracle provavelmente vai atualizar
-- [ ] **Verificar:** quando lag:viable=false, analyzer retorna SKIP independente do delta
+- [x] Atualizar `btc5min.analyzer.ts` — método `calcularSinal1()`
+- [x] Se `lag:viable = false` → sinal 1 retorna strength=0 (sem entrada)
+- [x] Aplicar `lagMultiplier`: quanto mais margem de tempo, mais confiança
+- [x] Aplicar `oracleBonus`: +20% se oracle provavelmente vai atualizar
+- [x] **Verificar:** quando lag:viable=false, analyzer retorna SKIP independente do delta
 
 ### 5.6 — ExitManagerService (NOVO — saída antecipada inteligente)
 - [ ] Criar `src/strategies/btc5min/exit-manager.service.ts`

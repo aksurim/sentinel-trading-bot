@@ -3,6 +3,55 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Refatorado Sinal 1 do Analyzer (5.5) — integração LatencyMonitor + OracleTracker
+
+**Tipo:** Refatoração
+
+**Escopo:**
+Integrar dados de latência (LatencyMonitorService) e preço oracle (OracleTrackerService) no cálculo do Sinal 1 (Lag Arbitrage) para decisões mais robustas.
+
+**Solução implementada em `calculateSignal1()`:**
+
+### 1. **Validação de Latência (CRÍTICA)**
+- Se `lag:viable = false` → sinal retorna **SKIP com strength=0**, independente do delta
+- Impede entradas quando latência insuficiente (< 800ms)
+
+### 2. **LAG MULTIPLIER** (novo)
+```
+lagMultiplier = 0.8 + (currentLag / maxLag) * 0.2
+Range: 0.8 a 1.0
+```
+- Quanto maior a margem de tempo → maior confiança
+- Normaliza a força do sinal pelos stats históricos de lag
+
+### 3. **ORACLE BONUS** (novo)
+```
+if (oracle:update_probability > 0.5) {
+  oracleBonus = +20%
+}
+```
+- Se oracle provavelmente vai atualizar (2+ fontes conectadas)
+- Adiciona 20% de confiança à força do sinal
+- Indica sincronização entre múltiplas fontes
+
+### 4. **Metadata enriquecida**
+Logs agora incluem: `lagViable`, `lagMultiplier`, `oracleBonus`, `finalStrength`
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts` (método `calculateSignal1()`)
+- `CHECK_LIST.md` (marcado 5.5 como completo)
+
+**Comportamento esperado:**
+- ❌ Lag baixo → SKIP (sem tentar operar)
+- ❌ Delta < 0.15% → SKIP
+- ✅ Lag OK + delta OK → strength modificado por lagMultiplier + oracleBonus
+- ✅ Com oracle ativo → strength final aumentado até 20%
+
+**Próximos passos (5.6):**
+Implementar ExitManagerService para saídas antecipadas (STOP-GAIN, STOP-LOSS).
+
+---
+
 ## [2026-03-24] — Implementado OracleTrackerService (5.4) — múltiplas fontes de preço
 
 **Tipo:** Implementação
@@ -730,7 +779,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 
 ## [2026-03-23] — Leitura dupla de saldo para proxy wallets (SDK + RPC)
 **Tipo:** Correcao
-**Causa raiz:** Para proxy wallets (`signatureType=2`), o `getBalanceAllowance` do SDK CLOB podia retornar `0` por cache desatualizado mesmo com fundos reais.
+**Causa raiz:** Para proxy wallets (`signatureType=2`), o `getBalanceAllowance` do SDK podia retornar `0` por cache desatualizado mesmo com fundos reais.
 **Solucao aplicada:** Em `ClobService.getBalanceAllowance`, mantida leitura via SDK e adicionado fallback automático por RPC (`getUsdcBalanceViaRpc`) quando `asset_type=COLLATERAL`, `signatureType=2` e saldo SDK = `0`; logs adicionados para rastrear quando o fallback é usado.
 **Evidencia:** `pnpm --filter backend build` ok; `scripts/verify-release-allowance-readiness.ps1` retornou `readiness_before_status=PRONTA_PARA_OPERAR` e `readiness_before_balance=7431711` (também mantido após segunda leitura).
 **Arquivos alterados:** `apps/backend/src/polymarket/clob.service.ts`, `CHANGE_LOG.md`
@@ -742,7 +791,8 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Solucao aplicada:** `configuration.ts` recebeu mapeamento `polymarket.account1.{apiKey,secret,passphrase}` usando `POLY_API_KEY_1`, `POLY_SECRET_1`, `POLY_PASSPHRASE_1`; `deriveCredentials()` passou a usar `.env` como fonte primária e persistir de forma best-effort no banco sem bloquear; credenciais da conta `cmn22gvm100006k9zc6edz0oq` foram zeradas para forçar repopulação com o novo fluxo.
 **Evidencia:** `pnpm --filter backend build` concluído; `scripts/verify-release-allowance-readiness.ps1` executado com retorno `readiness_before_status=SALDO_INSUFICIENTE` e `readiness_before_balance=0` (sem mudança no saldo reportado).
 **Arquivos alterados:** `apps/backend/src/config/configuration.ts`, `apps/backend/src/polymarket/clob.service.ts`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter fonte de credencial explícita por conta no config e documentar precedência (`.env` > banco > derivação SDK) para reduzir ambiguidades operacionais.
+**Como evitar no futuro:**
+Manter fonte de credencial explícita por conta no config e documentar precedência (`.env` > banco > derivação SDK) para reduzir ambiguidades operacionais.
 
 ## [2026-03-23] — Correcao de cache CLOB no balance/allowance
 **Tipo:** Correcao
@@ -905,7 +955,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.
 **Solucao aplicada:** Definida janela temporária de 30s para teste; executado `scripts/validate-session-expiry.ps1` com evidências `backend_before=200`, `login_status=200`, `dashboard_before=200`, `backend_after=200`, `dashboard_after=307`, `dashboard_after_location=/login?callbackUrl=%2Fdashboard`; após validação, expiração restaurada para 1h no backend/frontend; item 2.3.3 marcado no checklist.
 **Arquivos alterados:** `REGRAS_PROJETO.md`, `apps/backend/src/auth/auth.module.ts`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `scripts/validate-session-expiry.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Em validações de autenticação temporal, usar janela curta apenas para teste controlado e sempre restaurar o TTL de produção antes de avançar.
+**Como evitar no futuro:** Em validações de autenticação temporal, usar janela curta apenas para teste controlada e sempre restaurar o TTL de produção antes de avançar.
 
 ## [2026-03-21] — Fase 2.2.7 + 2.3.1/2.3.2: proteção de /dashboard sem sessão
 **Tipo:** Melhoria
@@ -1011,7 +1061,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Causa raiz:** A fase 1.6.2 exigia preparar o frontend para auth, chamadas HTTP, websocket client e estado global.
 **Solucao aplicada:** Instalados `next-auth`, `axios`, `socket.io-client`, `zustand` e `@tanstack/react-query` em `apps/frontend`; build validado com `pnpm --filter frontend build`.
 **Arquivos alterados:** `apps/frontend/package.json`, `pnpm-lock.yaml`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Apos adicionar dependencias, rodar build imediatamente e aprovar scripts pendentes (`sharp`) quando necessario via `pnpm approve-builds`.
+**Como evitar no futuro:** Apos adicionar dependencias, rodar build imediatamente e aprovar scripts pendentes (`sharp`) quando solicitado.
 
 ## [2026-03-21] — Frontend: limpeza de lockfiles redundantes no monorepo
 **Tipo:** Melhoria
