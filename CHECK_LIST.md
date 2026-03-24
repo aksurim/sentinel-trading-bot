@@ -340,11 +340,11 @@
 - [ ] **Verificar:** log mostra filtro aplicado antes de cada entrada
 
 ### 5.8 — Migration do banco (novos campos em Position)
-- [ ] Adicionar campos no `prisma/schema.prisma` model Position:
+- [x] Adicionar campos no `prisma/schema.prisma` model Position:
   `entryLagMs`, `exitType`, `exitPrice`, `exitedAt`,
   `btcPriceAtEntry`, `btcPriceAtExit`, `oracleEstimated`
-- [ ] Rodar: `npx prisma migrate dev --name add_latency_exit_fields`
-- [ ] **Verificar:** `npx prisma studio` mostra novos campos na tabela Position
+- [x] Rodar: `npx prisma migrate dev --name add_latency_exit_fields`
+- [x] **Verificar:** `npx prisma studio` mostra novos campos na tabela Position
 
 ### 5.9 — Dashboard: Painel de Latência
 - [ ] Criar `src/components/dashboard/LatencyPanel.tsx`

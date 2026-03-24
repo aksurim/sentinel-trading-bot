@@ -3,6 +3,34 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Migration: Campos de Latência e Exit Manager (Fase 5.8)
+
+**Tipo:** Database Migration
+
+**Escopo:**
+Adicionar 7 novos campos ao model `Position` para suportar:
+- **Latency Monitoring:** entryLagMs (lag em ms no momento da entrada)
+- **Exit Manager:** exitType, exitPrice, exitedAt
+- **Oracle Tracking:** btcPriceAtEntry, btcPriceAtExit, oracleEstimated
+
+**Migration executada:**
+```sql
+ALTER TABLE "Position" ADD COLUMN "btcPriceAtEntry" DECIMAL(65,30),
+ADD COLUMN "btcPriceAtExit" DECIMAL(65,30),
+ADD COLUMN "entryLagMs" INTEGER,
+ADD COLUMN "exitPrice" DECIMAL(65,30),
+ADD COLUMN "exitType" TEXT,
+ADD COLUMN "exitedAt" TIMESTAMP(3),
+ADD COLUMN "oracleEstimated" DECIMAL(65,30);
+```
+
+**Status:** ✅ Concluído
+- Schema atualizado: apps/backend/prisma/schema.prisma
+- Migration criada: 20260324151900_add_latency_exit_fields
+- Verificado via Prisma Studio: todos os campos visíveis
+
+---
+
 ## [2026-03-24] — Refatorado Sinal 1 do Analyzer (5.5) — integração LatencyMonitor + OracleTracker
 
 **Tipo:** Refatoração
