@@ -56,5 +56,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   async publish(channel: string, message: string): Promise<void> {
     await this.client.publish(channel, message);
   }
+
+  async setex(key: string, ttlSeconds: number, value: string): Promise<void> {
+    await this.client.setex(key, ttlSeconds, value);
+  }
 }
 

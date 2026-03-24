@@ -298,14 +298,14 @@
 - [x] **Verificar:** `lag:viable` muda para false quando lag < 800ms
 
 ### 5.4 — OracleTrackerService (NOVO — múltiplas fontes de preço)
-- [ ] Criar `src/strategies/btc5min/oracle-tracker.service.ts`
-- [ ] Conectar Bitstamp WS: `wss://ws.bitstamp.net`
-- [ ] Conectar Coinbase WS: `wss://advanced-trade-ws.coinbase.com`
-- [ ] Calcular preço estimado Chainlink: Binance(50%) + Bitstamp(25%) + Coinbase(25%)
-- [ ] Publicar no Redis: `oracle:estimated_price`, `oracle:update_probability`
-- [ ] Reconexão automática com backoff para ambos os WS
-- [ ] **Verificar:** `oracle:estimated_price` no Redis atualiza em tempo real
-- [ ] **Verificar:** falha de Bitstamp/Coinbase não para o serviço
+- [x] Criar `src/strategies/btc5min/oracle-tracker.service.ts`
+- [x] Conectar Bitstamp WS: `wss://ws.bitstamp.net`
+- [x] Conectar Coinbase WS: `wss://advanced-trade-ws.coinbase.com`
+- [x] Calcular preço estimado Chainlink: Binance(50%) + Bitstamp(25%) + Coinbase(25%)
+- [x] Publicar no Redis: `oracle:estimated_price`, `oracle:update_probability`
+- [x] Reconexão automática com backoff para ambos os WS
+- [x] **Verificar:** `oracle:estimated_price` no Redis atualiza em tempo real
+- [x] **Verificar:** falha de Bitstamp/Coinbase não para o serviço
 
 ### 5.5 — Refatorar Sinal 1 do Analyzer (usar LatencyMonitor + OracleTracker)
 - [ ] Atualizar `btc5min.analyzer.ts` — método `calcularSinal1()`

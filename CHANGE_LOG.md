@@ -3,6 +3,64 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Implementado OracleTrackerService (5.4) — múltiplas fontes de preço
+
+**Tipo:** Implementação
+
+**Escopo:**
+Criar serviço para rastrear preços BTC de múltiplas fontes (Binance, Bitstamp, Coinbase) e calcular preço estimado tipo Chainlink para decisões de trading mais robustas.
+
+**Solução implementada:**
+
+### 1. OracleTrackerService (`src/strategies/btc5min/oracle-tracker.service.ts`)
+- Conectar em **3 WebSockets de preço** simultâneos:
+  - **Binance**: `wss://stream.binance.com:9443/stream?streams=btcusdt@trade` (peso 50%)
+  - **Bitstamp**: `wss://ws.bitstamp.net` subscribe a `live_trades_btcusd` (peso 25%)
+  - **Coinbase**: `wss://advanced-trade-ws.coinbase.com` subscribe a `BTC-USD` ticker (peso 25%)
+- Cada WS tem **reconexão automática com backoff exponencial** (1s, 2s, 4s, 8s, 15s, 30s, máx)
+- **Cálculo de preço estimado** (Chainlink-like):
+  - `estimatedPrice = Binance(50%) + Bitstamp(25%) + Coinbase(25%)`
+  - Normalizado pelos pesos de fontes que estão conectadas e frescas
+- **Publicação em Redis** a cada 5s:
+  - `oracle:estimated_price`: JSON com `{ price, timestamp, sources: {binance, bitstamp, coinbase} }`
+  - `oracle:update_probability`: JSON com `{ probability (0-1), timestamp, connectedSources (0-3) }`
+- **Método público** `getOracleData()` para consumo por estratégias
+- TTL Redis: 30 segundos (dados considerados frescos < 10s)
+
+### 2. RedisService enhancements
+- Adicionado método `setex(key, ttlSeconds, value)` para set com TTL em operação atômica
+
+### 3. StrategiesModule
+- Injetado `RedisModule` (antes não tinha)
+- Provider `OracleTrackerService` adicionado e exportado
+
+### 4. Script de verificação
+- Criado `apps/backend/scripts/verify-oracle-tracker.ts`
+- Aguarda 10s de coleta, exibe:
+  - Preço estimado final
+  - Fontes conectadas (0-3)
+  - Probabilidade de atualização
+  - Preços individuais por fonte
+  - Dados salvos no Redis
+
+**Arquivos criados/alterados:**
+- `apps/backend/src/strategies/btc5min/oracle-tracker.service.ts` (novo)
+- `apps/backend/scripts/verify-oracle-tracker.ts` (novo)
+- `apps/backend/src/redis/redis.service.ts` (adicionado `setex`)
+- `apps/backend/src/strategies/strategies.module.ts` (adicionado OracleTracker + RedisModule)
+- `CHECK_LIST.md` (marcado 5.4 como completo)
+
+**Resiliência:**
+- ✅ Se Bitstamp ou Coinbase cair, serviço continua com fontes disponíveis (graceful degradation)
+- ✅ Se Binance cair, serviço continua mas com pesos normalizados
+- ✅ Reconexão automática em background, sem bloquear bootstrap
+- ✅ Erros de parsing são logados como DEBUG, não ERRO
+
+**Próximos passos (5.5):**
+Refatorar Sinal 1 do Analyzer para usar `lag:viable` (LatencyMonitor) + `oracle:update_probability` (OracleTracker) nas decisões.
+
+---
+
 ## [2026-03-24] — Resolvido: HeartbeatService 401 + Gamma API 429 rate limit
 
 **Tipo:** Bug Fix
