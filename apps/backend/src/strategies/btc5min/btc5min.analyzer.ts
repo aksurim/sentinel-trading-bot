@@ -50,6 +50,12 @@ export interface AnalyzeResult {
   direction: SignalDirection;
   confidence: number;
   signals: AnalyzeSignalsView;
+  tokenPriceFilterApplied?: {
+    multiplier: number;
+    shouldSkip: boolean;
+    reason?: string;
+    tokenPrice?: number;
+  };
 }
 
 interface GammaMarketLike {
@@ -177,12 +183,17 @@ export class Btc5minAnalyzer {
     const direction: SignalDirection =
       Math.abs(normalizedScore) < 0.05 ? 'SKIP' : normalizedScore > 0 ? 'UP' : 'DOWN';
 
-    const baseConfidence = Math.abs(normalizedScore);
+    let baseConfidence = Math.abs(normalizedScore);
+
+    // ===== NOVO: Filtro de Preço do Token (Late Entry Filter) =====
+    const tokenPriceFilter = await this.applyTokenPriceFilter(direction, marketContext.yesTokenId);
+    baseConfidence = this.clamp01(baseConfidence * tokenPriceFilter.multiplier);
+
     const confidence =
-      direction === 'SKIP' ? 0 : this.clamp01(baseConfidence * signal4.confidenceMultiplier);
+      direction === 'SKIP' || tokenPriceFilter.shouldSkip ? 0 : this.clamp01(baseConfidence * signal4.confidenceMultiplier);
 
     return {
-      direction,
+      direction: tokenPriceFilter.shouldSkip ? 'SKIP' : direction,
       confidence,
       signals: {
         lagArbitrage: signal1,
@@ -190,6 +201,7 @@ export class Btc5minAnalyzer {
         orderbookImbalance: signal3,
         tempoRestante: signal4,
       },
+      tokenPriceFilterApplied: tokenPriceFilter,
     };
   }
 
@@ -824,6 +836,74 @@ export class Btc5minAnalyzer {
         },
       },
     };
+  }
+
+  /**
+   * Filtro de Preço do Token (Late Entry Filter)
+   * 
+   * Ajusta confiança baseado no preço atual do token YES:
+   * - Token YES > $0.80 E direção UP → boost +15% na confiança
+   * - Token YES < $0.20 E direção DOWN → boost +15% na confiança
+   * - Token entre $0.40 e $0.60 → penalidade -10% na confiança
+   */
+  private async applyTokenPriceFilter(
+    direction: SignalDirection,
+    yesTokenId: string,
+  ): Promise<{
+    multiplier: number;
+    shouldSkip: boolean;
+    reason?: string;
+    tokenPrice?: number;
+  }> {
+    try {
+      const orderBook = await this.clobService.getOrderBook(yesTokenId);
+      if (!orderBook || !orderBook.bids || orderBook.bids.length === 0) {
+        // Sem orderbook, não aplicar filtro (multiplier = 1.0)
+        return { multiplier: 1.0, shouldSkip: false };
+      }
+
+      const tokenPrice = Number.parseFloat(orderBook.bids[0].price);
+      if (!Number.isFinite(tokenPrice) || tokenPrice <= 0) {
+        return { multiplier: 1.0, shouldSkip: false };
+      }
+
+      // Aplicar filtros
+      if (tokenPrice > 0.80 && direction === 'UP') {
+        // Token caro em UP → melhor entrada
+        return {
+          multiplier: 1.15, // +15%
+          shouldSkip: false,
+          reason: `Token YES @ $${tokenPrice.toFixed(2)} + dirção UP → +15% boost`,
+          tokenPrice,
+        };
+      }
+
+      if (tokenPrice < 0.20 && direction === 'DOWN') {
+        // Token barato em DOWN → melhor entrada
+        return {
+          multiplier: 1.15, // +15%
+          shouldSkip: false,
+          reason: `Token YES @ $${tokenPrice.toFixed(2)} + direção DOWN → +15% boost`,
+          tokenPrice,
+        };
+      }
+
+      if (tokenPrice >= 0.40 && tokenPrice <= 0.60) {
+        // Token no meio → zona de incerteza
+        return {
+          multiplier: 0.90, // -10%
+          shouldSkip: false,
+          reason: `Token YES @ $${tokenPrice.toFixed(2)} na zona neutra → -10% penalidade`,
+          tokenPrice,
+        };
+      }
+
+      // Nenhum filtro se aplica
+      return { multiplier: 1.0, shouldSkip: false, tokenPrice };
+    } catch (error) {
+      this.logger.warn(`Erro ao aplicar filtro de preço do token: ${error.message}`);
+      return { multiplier: 1.0, shouldSkip: false };
+    }
   }
 
   private isGammaEventLike(value: unknown): value is GammaEventLike {

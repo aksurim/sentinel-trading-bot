@@ -331,11 +331,11 @@
 - [x] **Verificar:** com DRY_RUN=true, log mostra "would exit" sem executar ordem
 
 ### 5.7 — Filtro de preço do token (Late Entry Filter)
-- [ ] Em `btc5min.strategy.ts`, adicionar `aplicarFiltroPrecoToken()`
-- [ ] Token YES > $0.80 E direção UP → boost +15% na confiança
-- [ ] Token YES < $0.20 E direção DOWN → boost +15% na confiança
-- [ ] Token entre $0.40 e $0.60 → penalidade -10% na confiança
-- [ ] **Verificar:** log mostra filtro aplicado antes de cada entrada
+- [x] Em `btc5min.strategy.ts`, adicionar `aplicarFiltroPrecoToken()`
+- [x] Token YES > $0.80 E direção UP → boost +15% na confiança
+- [x] Token YES < $0.20 E direção DOWN → boost +15% na confiança
+- [x] Token entre $0.40 e $0.60 → penalidade -10% na confiança
+- [x] **Verificar:** log mostra filtro aplicado antes de cada entrada
 
 ### 5.8 — Migration do banco (novos campos em Position)
 - [x] Adicionar campos no `prisma/schema.prisma` model Position:
