@@ -924,7 +924,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 - `apps/backend/src/accounts/accounts.service.ts` — derivação automática de signerAddress + encriptação de credenciais L2
 - `apps/backend/src/accounts/accounts.controller.ts` — simplificado para usar novo DTO
 - `apps/frontend/src/components/accounts/AddAccountModal.tsx` — completo redesenho com 8 campos
-- `CHECK_LIST.md` — marcado 3.4 como concluído
+- `CHECK_LIST.md` — marcado 3.4 como concluido
 
 **Como evitar no futuro:**
 1. Toda credencial L2 da Polymarket (apiKey/secret/passphrase) deve ser coletada NO CADASTRO da conta, não derivada depois
@@ -981,7 +981,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Solucao aplicada:** `apps/frontend/src/components/accounts/AccountCard.tsx` virou client component e recebeu modal com campos `side` (BUY/SELL), `scope` (EXATO/MAX), aviso de risco e resumo dos parametros escolhidos; botao `Liberar allowance` abre o modal e nesta etapa apenas confirma/cancela localmente (sem request).
 **Evidencia:** build do frontend concluido com sucesso apos introduzir estado local e componentes `Dialog`/`Button` no card.
 **Arquivos alterados:** `apps/frontend/src/components/accounts/AccountCard.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Evoluir chamadas reais de allowance sobre este modal para manter consistencia de UX e reduzir risco de acoes sem confirmacao.
+**Como evitar no futuro:** Evoluir chamadas reais de allowance sobre este modal para manter consistencia de UX e reduzir risco de acoes sem recarregamento.
 
 ## [2026-03-23] — Fase 3.4.4: aviso de signatureType=2 e extracao de AccountCard
 **Tipo:** Melhoria
@@ -1213,14 +1213,133 @@ Manter fonte de credencial explícita por conta no config e documentar precedên
 **Causa raiz:** Ao abrir `http://localhost:3000`, ainda aparecia a página padrão do Create Next App, sem formulário de login visível.
 **Solucao aplicada:** `apps/frontend/src/app/page.tsx` foi simplificado para redirecionar automaticamente para `/login` usando `redirect('/login')`; build validado com `pnpm --filter frontend build`.
 **Arquivos alterados:** `apps/frontend/src/app/page.tsx`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para manter o fluxo esperado de entrada no sistema.
+**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para evitar retrabalho em componentes e estilos.
 
-## [2026-03-21] — Fase 2.2.5: redirecionamento para /dashboard após login
+## [2026-03-21] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
 **Tipo:** Melhoria
-**Causa raiz:** O item 2.2.5 exigia concluir o fluxo de sucesso do login com navegação para `/dashboard`.
-**Solucao aplicada:** Atualizado `apps/frontend/src/app/login/page.tsx` para executar `router.push('/dashboard')` quando `signIn('credentials')` retorna sucesso; build validado com `pnpm --filter frontend build`.
-**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter transições de autenticação explícitas no client para simplificar verificação funcional de login e UX.
+**Causa raiz:** A fase 2.4 exigia formalizar versionamento remoto para sincronizar progresso local com GitHub e padronizar fechamento por commit/push.
+**Solucao aplicada:** Configurado `origin` para `https://github.com/aksurim/sentinel-trading-bot.git`; branch local renomeada para `main`; realizados commits em PT-BR e push inicial com upstream; checklist da fase 2.4 e bloco recorrente de fechamento foram marcados como concluidos.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`, `.gitignore`
+**Como evitar no futuro:** Ao iniciar monorepo novo, configurar remoto e branch principal cedo para evitar acúmulo de alterações locais sem rastreabilidade no GitHub.
+
+## [2026-03-21] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
+**Tipo:** Melhoria
+**Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.
+**Solucao aplicada:** Definida janela temporária de 30s para teste; executado `scripts/validate-session-expiry.ps1` com evidências `backend_before=200`, `login_status=200`, `dashboard_before=200`, `backend_after=200`, `dashboard_after=307`, `dashboard_after_location=/login?callbackUrl=%2Fdashboard`; após validação, expiração restaurada para 1h no backend/frontend; item 2.3.3 marcado no checklist.
+**Arquivos alterados:** `REGRAS_PROJETO.md`, `apps/backend/src/auth/auth.module.ts`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `scripts/validate-session-expiry.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em validações de autenticação temporal, usar janela curta apenas para teste controlada e sempre restaurar o TTL de produção antes de avançar.
+
+## [2026-03-21] — Fase 2.2.7 + 2.3.1/2.3.2: proteção de /dashboard sem sessão
+**Tipo:** Melhoria
+**Causa raiz:** Faltava concluir a verificação de acesso sem sessão em `/dashboard` e sincronizar o checklist com o middleware já criado.
+**Solucao aplicada:** Confirmado via `curl -I http://localhost:3000/dashboard` o redirecionamento `HTTP/1.1 307` com `location: /login`; marcados no checklist os itens 2.2.7, 2.3.1 e 2.3.2.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Validar proteção de rota por evidência HTTP (status + location) antes de marcar verificações de autenticação.
+
+## [2026-03-21] — Fase 2.2.6: verificação do redirecionamento após login
+**Tipo:** Melhoria
+**Causa raiz:** Era necessário confirmar formalmente o critério de aceite de redirecionamento após autenticação no frontend.
+**Solucao aplicada:** Validado fluxo com `POST /api/auth/callback/credentials 200` e navegação para `/dashboard` (atualmente sem página implementada, retornando `404`, mas com redirecionamento efetivo).
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Após validar redirecionamento, criar placeholder da rota de destino cedo para reduzir ruído de 404 em testes funcionais.
+
+## [2026-03-21] — Login: correção de contraste e env local do NextAuth
+**Tipo:** Bug
+**Causa raiz:** A tela de login tinha baixo contraste (classes com variáveis CSS em sintaxe inconsistente) e o frontend não carregava `BACKEND_URL`/`NEXTAUTH_*` do `.env` da raiz, causando 401 no Credentials.
+**Solucao aplicada:** Ajustadas classes da `apps/frontend/src/app/login/page.tsx` para `var(...)` explícito; definido `secret`/`pages.signIn` em `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`; criado `apps/frontend/.env` com `NEXTAUTH_URL`, `NEXTAUTH_SECRET` e `BACKEND_URL` para o ambiente local do frontend; normalizado `username`/`password` com `trim()` no login para evitar 401 por espaços acidentais.
+**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `apps/frontend/.env`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em monorepo Next.js, manter env local por app (`apps/frontend/.env.local`) e validar contraste visual após mudanças de tema.
+
+## [2026-03-21] — Frontend: rota raiz redirecionando para /login
+**Tipo:** Melhoria
+**Causa raiz:** Ao abrir `http://localhost:3000`, ainda aparecia a página padrão do Create Next App, sem formulário de login visível.
+**Solucao aplicada:** `apps/frontend/src/app/page.tsx` foi simplificado para redirecionar automaticamente para `/login` usando `redirect('/login')`; build validado com `pnpm --filter frontend build`.
+**Arquivos alterados:** `apps/frontend/src/app/page.tsx`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para evitar retrabalho em componentes e estilos.
+
+## [2026-03-21] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
+**Tipo:** Melhoria
+**Causa raiz:** A fase 2.4 exigia formalizar versionamento remoto para sincronizar progresso local com GitHub e padronizar fechamento por commit/push.
+**Solucao aplicada:** Configurado `origin` para `https://github.com/aksurim/sentinel-trading-bot.git`; branch local renomeada para `main`; realizados commits em PT-BR e push inicial com upstream; checklist da fase 2.4 e bloco recorrente de fechamento foram marcados como concluidos.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`, `.gitignore`
+**Como evitar no futuro:** Ao iniciar monorepo novo, configurar remoto e branch principal cedo para evitar acúmulo de alterações locais sem rastreabilidade no GitHub.
+
+## [2026-03-21] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
+**Tipo:** Melhoria
+**Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.
+**Solucao aplicada:** Definida janela temporária de 30s para teste; executado `scripts/validate-session-expiry.ps1` com evidências `backend_before=200`, `login_status=200`, `dashboard_before=200`, `backend_after=200`, `dashboard_after=307`, `dashboard_after_location=/login?callbackUrl=%2Fdashboard`; após validação, expiração restaurada para 1h no backend/frontend; item 2.3.3 marcado no checklist.
+**Arquivos alterados:** `REGRAS_PROJETO.md`, `apps/backend/src/auth/auth.module.ts`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `scripts/validate-session-expiry.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em validações de autenticação temporal, usar janela curta apenas para teste controlada e sempre restaurar o TTL de produção antes de avançar.
+
+## [2026-03-21] — Fase 2.2.7 + 2.3.1/2.3.2: proteção de /dashboard sem sessão
+**Tipo:** Melhoria
+**Causa raiz:** Faltava concluir a verificação de acesso sem sessão em `/dashboard` e sincronizar o checklist com o middleware já criado.
+**Solucao aplicada:** Confirmado via `curl -I http://localhost:3000/dashboard` o redirecionamento `HTTP/1.1 307` com `location: /login`; marcados no checklist os itens 2.2.7, 2.3.1 e 2.3.2.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Validar proteção de rota por evidência HTTP (status + location) antes de marcar verificações de autenticação.
+
+## [2026-03-21] — Fase 2.2.6: verificação do redirecionamento após login
+**Tipo:** Melhoria
+**Causa raiz:** Era necessário confirmar formalmente o critério de aceite de redirecionamento após autenticação no frontend.
+**Solucao aplicada:** Validado fluxo com `POST /api/auth/callback/credentials 200` e navegação para `/dashboard` (atualmente sem página implementada, retornando `404`, mas com redirecionamento efetivo).
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Após validar redirecionamento, criar placeholder da rota de destino cedo para reduzir ruído de 404 em testes funcionais.
+
+## [2026-03-21] — Login: correção de contraste e env local do NextAuth
+**Tipo:** Bug
+**Causa raiz:** A tela de login tinha baixo contraste (classes com variáveis CSS em sintaxe inconsistente) e o frontend não carregava `BACKEND_URL`/`NEXTAUTH_*` do `.env` da raiz, causando 401 no Credentials.
+**Solucao aplicada:** Ajustadas classes da `apps/frontend/src/app/login/page.tsx` para `var(...)` explícito; definido `secret`/`pages.signIn` em `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`; criado `apps/frontend/.env` com `NEXTAUTH_URL`, `NEXTAUTH_SECRET` e `BACKEND_URL` para o ambiente local do frontend; normalizado `username`/`password` com `trim()` no login para evitar 401 por espaços acidentais.
+**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `apps/frontend/.env`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em monorepo Next.js, manter env local por app (`apps/frontend/.env.local`) e validar contraste visual após mudanças de tema.
+
+## [2026-03-21] — Frontend: rota raiz redirecionando para /login
+**Tipo:** Melhoria
+**Causa raiz:** Ao abrir `http://localhost:3000`, ainda aparecia a página padrão do Create Next App, sem formulário de login visível.
+**Solucao aplicada:** `apps/frontend/src/app/page.tsx` foi simplificado para redirecionar automaticamente para `/login` usando `redirect('/login')`; build validado com `pnpm --filter frontend build`.
+**Arquivos alterados:** `apps/frontend/src/app/page.tsx`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para evitar retrabalho em componentes e estilos.
+
+## [2026-03-21] — Fase 2.4: repositorio GitHub configurado e push inicial concluido
+**Tipo:** Melhoria
+**Causa raiz:** A fase 2.4 exigia formalizar versionamento remoto para sincronizar progresso local com GitHub e padronizar fechamento por commit/push.
+**Solucao aplicada:** Configurado `origin` para `https://github.com/aksurim/sentinel-trading-bot.git`; branch local renomeada para `main`; realizados commits em PT-BR e push inicial com upstream; checklist da fase 2.4 e bloco recorrente de fechamento foram marcados como concluidos.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`, `.gitignore`
+**Como evitar no futuro:** Ao iniciar monorepo novo, configurar remoto e branch principal cedo para evitar acúmulo de alterações locais sem rastreabilidade no GitHub.
+
+## [2026-03-21] — Fase 2.3.3: expiração de sessão validada e restauração para 1h
+**Tipo:** Melhoria
+**Causa raiz:** Faltava validar formalmente o redirecionamento automático quando a sessão expira e alinhar a regra operacional de dashboard x bot 24/7.
+**Solucao aplicada:** Definida janela temporária de 30s para teste; executado `scripts/validate-session-expiry.ps1` com evidências `backend_before=200`, `login_status=200`, `dashboard_before=200`, `backend_after=200`, `dashboard_after=307`, `dashboard_after_location=/login?callbackUrl=%2Fdashboard`; após validação, expiração restaurada para 1h no backend/frontend; item 2.3.3 marcado no checklist.
+**Arquivos alterados:** `REGRAS_PROJETO.md`, `apps/backend/src/auth/auth.module.ts`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `scripts/validate-session-expiry.ps1`, `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em validações de autenticação temporal, usar janela curta apenas para teste controlada e sempre restaurar o TTL de produção antes de avançar.
+
+## [2026-03-21] — Fase 2.2.7 + 2.3.1/2.3.2: proteção de /dashboard sem sessão
+**Tipo:** Melhoria
+**Causa raiz:** Faltava concluir a verificação de acesso sem sessão em `/dashboard` e sincronizar o checklist com o middleware já criado.
+**Solucao aplicada:** Confirmado via `curl -I http://localhost:3000/dashboard` o redirecionamento `HTTP/1.1 307` com `location: /login`; marcados no checklist os itens 2.2.7, 2.3.1 e 2.3.2.
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Validar proteção de rota por evidência HTTP (status + location) antes de marcar verificações de autenticação.
+
+## [2026-03-21] — Fase 2.2.6: verificação do redirecionamento após login
+**Tipo:** Melhoria
+**Causa raiz:** Era necessário confirmar formalmente o critério de aceite de redirecionamento após autenticação no frontend.
+**Solucao aplicada:** Validado fluxo com `POST /api/auth/callback/credentials 200` e navegação para `/dashboard` (atualmente sem página implementada, retornando `404`, mas com redirecionamento efetivo).
+**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Após validar redirecionamento, criar placeholder da rota de destino cedo para reduzir ruído de 404 em testes funcionais.
+
+## [2026-03-21] — Login: correção de contraste e env local do NextAuth
+**Tipo:** Bug
+**Causa raiz:** A tela de login tinha baixo contraste (classes com variáveis CSS em sintaxe inconsistente) e o frontend não carregava `BACKEND_URL`/`NEXTAUTH_*` do `.env` da raiz, causando 401 no Credentials.
+**Solucao aplicada:** Ajustadas classes da `apps/frontend/src/app/login/page.tsx` para `var(...)` explícito; definido `secret`/`pages.signIn` em `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`; criado `apps/frontend/.env` com `NEXTAUTH_URL`, `NEXTAUTH_SECRET` e `BACKEND_URL` para o ambiente local do frontend; normalizado `username`/`password` com `trim()` no login para evitar 401 por espaços acidentais.
+**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `apps/frontend/.env`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Em monorepo Next.js, manter env local por app (`apps/frontend/.env.local`) e validar contraste visual após mudanças de tema.
+
+## [2026-03-21] — Frontend: rota raiz redirecionando para /login
+**Tipo:** Melhoria
+**Causa raiz:** Ao abrir `http://localhost:3000`, ainda aparecia a página padrão do Create Next App, sem formulário de login visível.
+**Solucao aplicada:** `apps/frontend/src/app/page.tsx` foi simplificado para redirecionar automaticamente para `/login` usando `redirect('/login')`; build validado com `pnpm --filter frontend build`.
+**Arquivos alterados:** `apps/frontend/src/app/page.tsx`, `CHANGE_LOG.md`
+**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para evitar retrabalho em componentes e estilos.
 
 ## [2026-03-21] — Checklist: Fase 2.4 (GitHub) e bloco recorrente de fechamento
 **Tipo:** Melhoria
@@ -1228,14 +1347,6 @@ Manter fonte de credencial explícita por conta no config e documentar precedên
 **Solucao aplicada:** Adicionada a `Fase 2.4 — Repositorio GitHub + Versionamento` no `CHECK_LIST.md`, incluindo sugestões de nome/descricao, e criado bloco recorrente para salvar, commitar e push ao final de fases principais.
 **Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Tratar versionamento como etapa obrigatoria de fechamento para manter historico de progresso sempre sincronizado no remoto.
-
-## [2026-03-21] — Fase 2.2.4: tema futurista aplicado na tela de login
-**Tipo:** Melhoria
-**Causa raiz:** O item 2.2.4 exigia identidade visual futurista na pagina de login (fundo escuro, marca SENTINEL e glow).
-**Solucao aplicada:** Atualizado `apps/frontend/src/app/login/page.tsx` com fundo escuro em gradiente, grid de scanner, card com glow, logo `SENTINEL` em destaque e campos alinhados aos tokens de tema; build validado com `pnpm --filter frontend build`.
-**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Reutilizar tokens do tema global (`src/styles/globals.css`) para manter consistencia visual entre telas e evitar estilos isolados.
-
 
 ## [2026-03-21] — Fase 1.6.8: validacao do frontend dev na porta 3000
 **Tipo:** Melhoria
@@ -1330,7 +1441,7 @@ Manter fonte de credencial explícita por conta no config e documentar precedên
 
 ## [2026-03-21] — Monorepo: validacao do `pnpm install` na raiz
 **Tipo:** Melhoria
-**Causa raiz:** O item 1.1.7 exigia confirmar `pnpm install` sem erros; inicialmente o comando falhou porque `pnpm` nao estava disponivel no PATH.
+**Causa raiz:** O item 1.1.7 exigia confirmar `pnpm install` sem erros; inicialmente o comando falhou falhou porque `pnpm` nao estava disponivel no PATH.
 **Solucao aplicada:** Ativado `pnpm` via `corepack` e executado `pnpm install` com sucesso na raiz.
 **Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Em ambientes novos, validar `corepack`/`pnpm` antes das etapas de monorepo com workspace.
@@ -1343,34 +1454,6 @@ Manter fonte de credencial explícita por conta no config e documentar precedên
 **Como evitar no futuro:** Sempre gerar `.env.example` a partir do blueprint vigente e revisar endpoints criticos antes de iniciar implementacoes de integracao.
 
 ## [2026-03-21] — Monorepo: ajuste do .gitignore na fundacao
-**Tipo:** Melhoria
-**Causa raiz:** O item 1.1.5 exigia garantir ignore de segredos e artefatos (`.env`, `node_modules`, `dist`, `.next`).
-**Solucao aplicada:** Atualizado `.gitignore` com regras para monorepo, incluindo paths recursivos e excecao para `!.env.example`.
-**Arquivos alterados:** `.gitignore`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Validar politica minima de ignore antes de iniciar criacao de apps e builds locais.
-
-## [2026-03-21] — Monorepo: criacao do tsconfig.base.json
-**Tipo:** Melhoria
-**Causa raiz:** O item 1.1.4 exigia um `tsconfig.base.json` na raiz com `strict` e aliases de paths para o monorepo.
-**Solucao aplicada:** Criado `tsconfig.base.json` com `strict: true`, `baseUrl` e `paths` para `apps/*` e `packages/shared`.
-**Arquivos alterados:** `tsconfig.base.json`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Definir configuracao base de TypeScript na fase inicial para padronizar compilacao entre apps e pacotes.
-
-## [2026-03-21] — Monorepo: criacao do pnpm-workspace.yaml
-**Tipo:** Melhoria
-**Causa raiz:** O item 1.1.3 exigia definir os workspaces `apps/*` e `packages/*` em arquivo dedicado do pnpm.
-**Solucao aplicada:** Criado `pnpm-workspace.yaml` na raiz com os dois glob patterns esperados e item marcado no checklist.
-**Arquivos alterados:** `pnpm-workspace.yaml`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Em setup de monorepo, criar primeiro os metadados de workspace antes de gerar apps/pacotes.
-
-## [2026-03-21] — Monorepo: package.json raiz com workspaces
-**Tipo:** Melhoria
-**Causa raiz:** O item 1.1 exigia `private: true` e `workspaces` no `package.json` raiz para estrutura de monorepo.
-**Solucao aplicada:** Adicionada a chave `workspaces` com `apps/*` e `packages/*`, mantendo `private: true`.
-**Arquivos alterados:** `package.json`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Validar checklist de fundacao antes de iniciar criacao de apps/pacotes para evitar retrabalho estrutural.
-
-## [2026-03-21] — Decisao de raiz do monorepo sem subpasta adicional
 **Tipo:** Melhoria
 **Causa raiz:** O checklist previa criar `sentinel/`, mas a raiz real do projeto ja e `D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot`.
 **Solucao aplicada:** Definida a pasta atual como raiz oficial do monorepo e atualizado o item 1.1 inicial no `CHECK_LIST.md`.
@@ -1391,3 +1474,107 @@ Manter fonte de credencial explícita por conta no config e documentar precedên
 **Arquivos alterados:** `CHANGE_LOG.md`, `README.md`
 **Como evitar no futuro:** Ao iniciar o projeto, validar imediatamente a existencia dos documentos obrigatorios listados em `REGRAS_PROJETO.md`.
 
+## [2026-03-24 às 14:30] — Relatório Crítico: Frontend Dashboard com Erro React + Falta de Dados Reais
+
+**Tipo:** Bug Crítico + Diagnóstico de Sincronização
+
+**Problema Principal:**
+Dashboard não renderiza. Componente DashboardLayout tenta usar `useState` em Server Component.
+Mensagem de erro:
+```
+TypeError: useState only works in Client Components.
+Add the "use client" directive at the top of the file
+```
+Arquivo: `apps/frontend/src/components/layout/DashboardLayout.tsx` linha 21
+
+**Impacto:**
+- ❌ Dashboard não carrega
+- ❌ Socket.io client não se conecta
+- ❌ Zustand stores não populam
+- ❌ Nenhum dado em tempo real exibido
+- ❌ Gráficos vazios / dados fictícios
+
+**Diagnóstico Completo:**
+Criado documento: `CORRECOES_SESSAO_FASE56.md` com:
+1. Lista de todos os problemas identificados
+2. Mudanças estruturais feitas (Fase 4 → Fase 6)
+3. Código afetado por fase
+4. Fluxo de dados esperado vs. realidade
+5. Checklist de validação
+6. Plano de ação com 3 prioridades
+
+**Root Causes Identificadas:**
+1. **Next.js 16 Server Components (breaking change)**
+   - Componentes são Server Components por padrão
+   - Precisam de `"use client"` para usar hooks React
+   - DashboardLayout não tem a diretiva
+
+2. **Redis Connection Instável**
+   - Erro: `Connection is closed` durante LatencyMonitorService.safeExecuteCycle()
+   - Causa: ioredis.set() falha em ciclo contínuo
+   - Impact: BinanceWsService dados não persistem no Redis
+
+3. **HeartbeatService erro 401**
+   - Credenciais no banco podem estar inválidas
+   - API Key descriptografada incorretamente?
+   - Validação necessária do AES decrypt()
+
+4. **Socket.io Not Connected**
+   - DashboardGateway iniciado mas sem clientes
+   - Frontend não consegue se conectar porque página não renderiza
+   - Evento "connect" nunca disparado
+
+5. **Zustand Stores Vazios**
+   - useSocket() hook nunca é chamado
+   - Listeners de Socket.io nunca registrados
+   - Data flow bloqueado em múltiplos pontos
+
+**Logs Observados:**
+Backend OK:
+```
+✅ [Nest] 28016 - 24/03/2026, 01:24:41 LOG [NestApplication] Nest application successfully started
+✅ [Nest] 28016 - 24/03/2026, 01:24:42 LOG [PolymarketWsService] Conexao WS estabelecida
+✅ [Nest] 28016 - 24/03/2026, 01:24:42 LOG [PolyStreamService] Mercado BTC 5m sincronizado
+✅ [Nest] 28016 - 24/03/2026, 01:24:44 LOG [BinanceWsService] Conexão WebSocket Binance estabelecida
+```
+Frontend com erro:
+```
+⨯ TypeError: useState only works in Client Components.
+```
+Redis com erro:
+```
+[Nest] 22540 - 24/03/2026, 01:35:23 WARN [LatencyMonitorService] Ciclo de latencia falhou: Connection is closed.
+```
+HeartbeatService com erro:
+```
+[CLOB Client] request error {"status":401,"statusText":"Unauthorized","data":{"error":"Unauthorized/Invalid api key"}
+```
+
+**Próximas Ações (Priorizadas):**
+1. **BLOQUEANTE:** Corrigir DashboardLayout
+   - Adicionar `"use client";` na linha 1
+   - Refatorar para suportar Server Components filhos
+   - Verificar: `pnpm dev` → `/dashboard` renderiza sem erro
+
+2. **CRÍTICO:** Validar Redis Connection
+   - Terminal: `redis-cli ping` → deve retornar PONG
+   - Verificar dados em Redis: `GET btc:price:live`
+   - Esperado: não está vazio
+
+3. **CRÍTICO:** Fixar HeartbeatService 401
+   - Validar decrypt() de API Key no banco
+   - SQL: SELECT id, encryptedApiKey FROM Account WHERE isActive=true
+   - Teste: POST /accounts/{id}/trading-readiness deve retornar PRONTA_PARA_OPERAR
+
+4. **IMPORTANTE:** Validar Socket.io Connection
+   - Frontend DevTools → Network → WS
+   - Status esperado: 101 Switching Protocols
+   - Log esperado: "Socket connected"
+
+**Documentação Relevante:**
+- Novo arquivo: `CORRECOES_SESSAO_FASE56.md` (análise completa)
+- Arquivo leitura obrigatória: consultar antes de fazer qualquer correção
+
+**Responsabilidade:** Validação técnica para MENTOR CLAUDE com recomendações de correção
+
+---
