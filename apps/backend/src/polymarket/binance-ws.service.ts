@@ -65,6 +65,12 @@ export interface BinanceWsStatus {
   wsUrl: string;
 }
 
+export interface BtcPriceUpdateEvent {
+  price: number;
+  eventTime: number;
+  tradeTime: number;
+}
+
 @Injectable()
 export class BinanceWsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(BinanceWsService.name);
@@ -79,6 +85,8 @@ export class BinanceWsService implements OnApplicationBootstrap, OnApplicationSh
   private lastKline: BinanceKlineEvent | null = null;
   private lastBookTicker: BinanceBookTickerEvent | null = null;
   private klineBuffer: BinanceKlinePayload[] = [];
+
+  private readonly priceUpdateListeners = new Set<(event: BtcPriceUpdateEvent) => void>();
 
   private static readonly RECONNECT_MAX_DELAY_MS = 30_000;
 
@@ -145,6 +153,14 @@ export class BinanceWsService implements OnApplicationBootstrap, OnApplicationSh
 
   getKlineBuffer(): BinanceKlinePayload[] {
     return [...this.klineBuffer];
+  }
+
+  onPriceUpdate(listener: (event: BtcPriceUpdateEvent) => void): () => void {
+    this.priceUpdateListeners.add(listener);
+
+    return () => {
+      this.priceUpdateListeners.delete(listener);
+    };
   }
 
   handleCombinedMessage(rawMessage: string): void {
@@ -253,6 +269,23 @@ export class BinanceWsService implements OnApplicationBootstrap, OnApplicationSh
 
     // Armazenar preço atual com TTL de 5 segundos
     void this.redisService.set('btc:price:live', JSON.stringify(price), 5);
+    this.emitPriceUpdate({
+      price,
+      eventTime: trade.E,
+      tradeTime: trade.T,
+    });
+  }
+
+  private emitPriceUpdate(event: BtcPriceUpdateEvent): void {
+    for (const listener of this.priceUpdateListeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        this.logger.warn(
+          `Listener de btc:price:update falhou: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
 
   private persistBidAsk(bookTicker: BinanceBookTickerEvent): void {

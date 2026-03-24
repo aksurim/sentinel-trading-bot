@@ -3,6 +3,102 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-23] — Fase 5.1 iniciada: Btc5minAnalyzer implementado
+
+**Tipo:** Implementação
+
+**O que foi feito:**
+- Criado `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+- Implementados 4 sinais do analisador:
+  - **Sinal 1 (Lag Arbitrage):**
+    - lê `btc:price:live` no Redis
+    - resolve referência do mercado via `reference_price/referencePrice` da Gamma API
+    - fallback para candle de abertura no Binance REST quando referência não vier no payload
+    - calcula delta percentual e força proporcional
+  - **Sinal 2 (Momentum Técnico):**
+    - busca 10 candles em `api/v3/klines`
+    - calcula RSI(7), EMA(3), EMA(8), volume relativo e momentum dos últimos candles
+    - combina em score direcional
+  - **Sinal 3 (Orderbook Imbalance):**
+    - consulta orderbook do token YES via `ClobService.getOrderBook`
+    - calcula pressão bid/ask top 5 níveis
+  - **Sinal 4 (Tempo Restante):**
+    - aplica multiplicador por janela de tempo (<60s skip, 60-180 -20%, 180-270 ideal, >270 máximo)
+- Implementado `analyze(marketId)` com combinação ponderada e retorno:
+  - `{ direction: 'UP' | 'DOWN' | 'SKIP', confidence: number, signals: {...} }`
+
+**Nota técnica:**
+- Parser de `btc:price:live` respeita payload JSON (`parseFloat(JSON.parse(value))`)
+- Contexto de mercado usa cache em memória de 30s para reduzir chamadas repetidas na Gamma API
+
+---
+
+## [2026-03-23] — Fase 4.5 validada visualmente em runtime
+
+**Tipo:** Verificação
+
+**O que foi validado:**
+- Frontend recebeu evento `btc:price` em tempo real
+- Preço BTC apareceu e atualizou visualmente no dashboard
+- Checklist 4.4 e 4.5 (itens de verificação realtime) marcados como concluídos
+
+---
+
+## [2026-03-23] — Fase 4.5 (parcial) concluída: socket hook + stores no frontend
+
+**Tipo:** Implementação
+
+**O que foi feito:**
+- Criado `apps/frontend/src/lib/socket.ts` com singleton Socket.io client para namespace `/dashboard`
+- Criado `apps/frontend/src/hooks/useSocket.ts` com ciclo de vida automático (connect/disconnect)
+- Criado `apps/frontend/src/store/botStore.ts` (Zustand): `btcPrice`, `botStatus`, `heartbeatStatus`, `recentLogs`
+- Criado `apps/frontend/src/store/signalStore.ts` (Zustand): `recentSignals` com limite de 50 itens
+- Criado `apps/frontend/src/components/dashboard/DashboardRealtimePanel.tsx` para consumo inicial dos dados em tempo real
+- Atualizado `apps/frontend/src/app/dashboard/page.tsx` para resolver `accountId` e montar painel realtime
+
+**Eventos consumidos no frontend:**
+- `btc:price`
+- `heartbeat:status`
+- `bot:log`
+- `signal:new`
+- `signal:executed`
+- `position:update` (hook pronto, store de posição fica para próxima fase)
+
+**Verificação técnica:**
+- `pnpm --filter frontend build` concluído sem erros
+
+**Pendência da fase:**
+- Check visual E2E (`preço BTC aparece e atualiza visualmente`) ainda pendente de validação com backend/frontend rodando simultaneamente
+
+---
+
+## [2026-03-23] — Fase 4.4 concluída: DashboardGateway com JWT e eventos em tempo real
+
+**Tipo:** Implementação
+
+**O que foi feito:**
+- Criado `apps/backend/src/dashboard/dashboard.gateway.ts` com `@WebSocketGateway({ namespace: '/dashboard' })`
+- Validação JWT no `handleConnection` via token em handshake (`auth.token` ou header `Authorization`)
+- Isolamento por conta com sala `account:{accountId}` (namespace único + rooms por conta)
+- Eventos emitidos:
+  - `btc:price` (listener de `BinanceWsService.onPriceUpdate`)
+  - `signal:new` e `signal:executed` (snapshot de trades novos)
+  - `position:update` (snapshot periódico de posições OPEN)
+  - `bot:log` (novos logs do banco)
+  - `heartbeat:status` (status por conta via `HeartbeatService`)
+- Criado `apps/backend/src/dashboard/dashboard.module.ts`
+- Registrado `DashboardModule` no `AppModule`
+- Instaladas dependências: `@nestjs/websockets`, `@nestjs/platform-socket.io`
+
+**Ajuste de integração (4.2):**
+- `BinanceWsService` recebeu listener interno `onPriceUpdate` para publicar `btc:price:update`
+
+**Verificação:**
+- `pnpm --filter backend build` concluído sem erros
+- Check de frontend para recebimento em tempo real (`4.4` último item) permanece pendente de validação de ponta a ponta
+
+---
+
 ## [2026-03-23] — Fases 4.2.2 e 4.3 concluídas: BinanceWsService e HeartbeatService
 
 **Tipo:** Implementação

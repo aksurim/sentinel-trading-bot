@@ -8,6 +8,7 @@ import { CommonModule } from './common/common.module';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { DatabaseModule } from './database/database.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { ExecutorModule } from './executor/executor.module';
 import { PolymarketModule } from './polymarket/polymarket.module';
 import { RedisModule } from './redis/redis.module';
@@ -25,6 +26,7 @@ import { RedisModule } from './redis/redis.module';
     AuthModule,
     AccountsModule,
     ExecutorModule,
+    DashboardModule,
     PolymarketModule,
     DatabaseModule,
     RedisModule,

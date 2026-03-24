@@ -1,0 +1,768 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ClobService, OrderBookLevel } from '../../polymarket/clob.service';
+import { RedisService } from '../../redis/redis.service';
+
+type SignalDirection = 'UP' | 'DOWN' | 'SKIP';
+
+interface SignalResult {
+  direction: SignalDirection;
+  strength: number;
+  reason: string;
+  metadata?: Record<string, unknown>;
+}
+
+interface Signal4Result {
+  strength: number;
+  confidenceMultiplier: number;
+  shouldSkip: boolean;
+  reason: string;
+  metadata?: Record<string, unknown>;
+}
+
+interface MarketContext {
+  marketId: string;
+  yesTokenId: string;
+  noTokenId: string;
+  endsAt: string;
+  startsAt?: string;
+  referencePrice?: number;
+}
+
+interface BinanceKlineRow {
+  openTime: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  closeTime: number;
+}
+
+interface AnalyzeSignalsView {
+  lagArbitrage: SignalResult;
+  momentumTecnico: SignalResult;
+  orderbookImbalance: SignalResult;
+  tempoRestante: Signal4Result;
+}
+
+export interface AnalyzeResult {
+  direction: SignalDirection;
+  confidence: number;
+  signals: AnalyzeSignalsView;
+}
+
+interface GammaMarketLike {
+  id: string;
+  clobTokenIds?: string;
+  outcomes?: string;
+  endDate?: string;
+  startDate?: string;
+  createdAt?: string;
+  reference_price?: string | number;
+  referencePrice?: string | number;
+}
+
+interface GammaEventLike {
+  markets?: GammaMarketLike[];
+}
+
+interface CachedMarketContext {
+  context: MarketContext;
+  cachedAt: number;
+}
+
+@Injectable()
+export class Btc5minAnalyzer {
+  private readonly logger = new Logger(Btc5minAnalyzer.name);
+  private readonly gammaApiBaseUrl: string;
+  private readonly binanceRestBaseUrl: string;
+  private readonly marketContextCache = new Map<string, CachedMarketContext>();
+
+  private static readonly MARKET_CACHE_TTL_MS = 30_000;
+  private static readonly SIGNAL_1_WEIGHT = 0.4;
+  private static readonly SIGNAL_2_WEIGHT = 0.3;
+  private static readonly SIGNAL_3_WEIGHT = 0.2;
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+    private readonly clobService: ClobService,
+  ) {
+    this.gammaApiBaseUrl =
+      this.configService.get<string>('polymarket.gammaApi') ?? 'https://gamma-api.polymarket.com';
+    this.binanceRestBaseUrl = 'https://api.binance.com';
+  }
+
+  async analyze(marketId: string): Promise<AnalyzeResult> {
+    const trimmedMarketId = marketId.trim();
+    if (!trimmedMarketId) {
+      return this.skipResult('marketId vazio para analise.');
+    }
+
+    const marketContext = await this.getMarketContext(trimmedMarketId);
+    if (!marketContext) {
+      return this.skipResult(`Contexto de mercado nao encontrado para marketId=${trimmedMarketId}.`);
+    }
+
+    const signal4 = this.calculateSignal4(marketContext.endsAt);
+    if (signal4.shouldSkip) {
+      return {
+        direction: 'SKIP',
+        confidence: 0,
+        signals: {
+          lagArbitrage: this.emptySignal('SKIP por regra de tempo restante.'),
+          momentumTecnico: this.emptySignal('SKIP por regra de tempo restante.'),
+          orderbookImbalance: this.emptySignal('SKIP por regra de tempo restante.'),
+          tempoRestante: signal4,
+        },
+      };
+    }
+
+    const [signal1, signal2, signal3] = await Promise.all([
+      this.calculateSignal1(marketContext),
+      this.calculateSignal2(),
+      this.calculateSignal3(marketContext.yesTokenId),
+    ]);
+
+    const directionalSignals = [
+      { signal: signal1, weight: Btc5minAnalyzer.SIGNAL_1_WEIGHT },
+      { signal: signal2, weight: Btc5minAnalyzer.SIGNAL_2_WEIGHT },
+      { signal: signal3, weight: Btc5minAnalyzer.SIGNAL_3_WEIGHT },
+    ];
+
+    let signedScore = 0;
+    let activeWeight = 0;
+
+    for (const item of directionalSignals) {
+      if (item.signal.direction === 'SKIP' || item.signal.strength <= 0) {
+        continue;
+      }
+
+      const side = item.signal.direction === 'UP' ? 1 : -1;
+      signedScore += side * item.weight * this.clamp01(item.signal.strength);
+      activeWeight += item.weight;
+    }
+
+    if (activeWeight === 0) {
+      return {
+        direction: 'SKIP',
+        confidence: 0,
+        signals: {
+          lagArbitrage: signal1,
+          momentumTecnico: signal2,
+          orderbookImbalance: signal3,
+          tempoRestante: signal4,
+        },
+      };
+    }
+
+    const normalizedScore = signedScore / activeWeight;
+    const direction: SignalDirection =
+      Math.abs(normalizedScore) < 0.05 ? 'SKIP' : normalizedScore > 0 ? 'UP' : 'DOWN';
+
+    const baseConfidence = Math.abs(normalizedScore);
+    const confidence =
+      direction === 'SKIP' ? 0 : this.clamp01(baseConfidence * signal4.confidenceMultiplier);
+
+    return {
+      direction,
+      confidence,
+      signals: {
+        lagArbitrage: signal1,
+        momentumTecnico: signal2,
+        orderbookImbalance: signal3,
+        tempoRestante: signal4,
+      },
+    };
+  }
+
+  private async calculateSignal1(marketContext: MarketContext): Promise<SignalResult> {
+    const livePriceValue = await this.redisService.get('btc:price:live');
+    const livePrice = this.parseRedisJsonNumber(livePriceValue);
+
+    if (!Number.isFinite(livePrice)) {
+      return this.emptySignal('Preco BTC ao vivo indisponivel no Redis.');
+    }
+
+    const referencePrice = await this.resolveReferencePrice(marketContext);
+    if (!Number.isFinite(referencePrice)) {
+      return this.emptySignal('Preco de referencia do contrato indisponivel.');
+    }
+
+    const deltaPct = ((livePrice - referencePrice) / referencePrice) * 100;
+    const deltaAbs = Math.abs(deltaPct);
+    const threshold = 0.15;
+
+    if (deltaAbs < threshold) {
+      return {
+        direction: 'SKIP',
+        strength: 0,
+        reason: 'Delta abaixo do limiar minimo de 0.15%.',
+        metadata: {
+          livePrice,
+          referencePrice,
+          deltaPct,
+        },
+      };
+    }
+
+    const direction: SignalDirection = deltaPct > 0 ? 'UP' : 'DOWN';
+    const strength = this.clamp01(deltaAbs / 0.5);
+
+    return {
+      direction,
+      strength,
+      reason: 'Movimento de lag detectado entre Binance e referencia do contrato.',
+      metadata: {
+        livePrice,
+        referencePrice,
+        deltaPct,
+      },
+    };
+  }
+
+  private async calculateSignal2(): Promise<SignalResult> {
+    const candles = await this.fetchBinanceKlines(10);
+    if (candles.length < 8) {
+      return this.emptySignal('Candles insuficientes para momentum tecnico.');
+    }
+
+    const closes = candles.map((candle) => candle.close);
+    const volumes = candles.map((candle) => candle.volume);
+
+    const rsi7 = this.calculateRsi(closes, 7);
+    const ema3 = this.calculateEma(closes, 3);
+    const ema8 = this.calculateEma(closes, 8);
+
+    if (!Number.isFinite(rsi7) || !Number.isFinite(ema3) || !Number.isFinite(ema8)) {
+      return this.emptySignal('Indicadores RSI/EMA indisponiveis para momentum tecnico.');
+    }
+
+    const lastClose = closes[closes.length - 1];
+    const prevClose = closes[closes.length - 2];
+    const closeTwoCandlesAgo = closes[closes.length - 3];
+
+    const lastMovePct = ((lastClose - prevClose) / prevClose) * 100;
+    const twoCandleMovePct = ((lastClose - closeTwoCandlesAgo) / closeTwoCandlesAgo) * 100;
+
+    const currentVolume = volumes[volumes.length - 1];
+    const recentVolumes = volumes.slice(Math.max(0, volumes.length - 6), volumes.length - 1);
+    const avgRecentVolume = this.average(recentVolumes);
+    const relativeVolume = avgRecentVolume > 0 ? currentVolume / avgRecentVolume : 1;
+
+    let score = 0;
+
+    // RSI
+    if (rsi7 >= 65) {
+      score += 0.3;
+    } else if (rsi7 <= 35) {
+      score -= 0.3;
+    }
+
+    // EMA cross
+    if (ema3 > ema8) {
+      score += 0.3;
+    } else if (ema3 < ema8) {
+      score -= 0.3;
+    }
+
+    // Últimos candles
+    if (twoCandleMovePct >= 0.3) {
+      score += 0.35;
+    } else if (twoCandleMovePct <= -0.3) {
+      score -= 0.35;
+    }
+
+    if (Math.abs(lastMovePct) >= 0.2) {
+      score += lastMovePct > 0 ? 0.15 : -0.15;
+    }
+
+    // Confirmação por volume
+    if (relativeVolume > 1.5) {
+      score += score >= 0 ? 0.1 : -0.1;
+    }
+
+    const direction: SignalDirection =
+      Math.abs(score) < 0.2 ? 'SKIP' : score > 0 ? 'UP' : 'DOWN';
+
+    return {
+      direction,
+      strength: direction === 'SKIP' ? 0 : this.clamp01(Math.abs(score)),
+      reason: 'Momentum tecnico calculado com RSI(7), EMA(3/8), volume relativo e candles recentes.',
+      metadata: {
+        rsi7,
+        ema3,
+        ema8,
+        lastMovePct,
+        twoCandleMovePct,
+        relativeVolume,
+      },
+    };
+  }
+
+  private async calculateSignal3(yesTokenId: string): Promise<SignalResult> {
+    if (!yesTokenId.trim()) {
+      return this.emptySignal('Token YES nao informado para imbalance.');
+    }
+
+    try {
+      const book = await this.clobService.getOrderBook(yesTokenId);
+      const bidPressure = this.sumTopLevels(book.bids, 5);
+      const askPressure = this.sumTopLevels(book.asks, 5);
+      const total = bidPressure + askPressure;
+
+      if (total <= 0) {
+        return this.emptySignal('Orderbook sem liquidez suficiente para imbalance.');
+      }
+
+      const bidRatio = bidPressure / total;
+      const askRatio = askPressure / total;
+
+      if (bidRatio >= 0.6) {
+        return {
+          direction: 'UP',
+          strength: this.clamp01((bidRatio - 0.5) / 0.5),
+          reason: 'Imbalance comprador detectado nos 5 melhores niveis.',
+          metadata: {
+            bidPressure,
+            askPressure,
+            bidRatio,
+            askRatio,
+          },
+        };
+      }
+
+      if (askRatio >= 0.6) {
+        return {
+          direction: 'DOWN',
+          strength: this.clamp01((askRatio - 0.5) / 0.5),
+          reason: 'Imbalance vendedor detectado nos 5 melhores niveis.',
+          metadata: {
+            bidPressure,
+            askPressure,
+            bidRatio,
+            askRatio,
+          },
+        };
+      }
+
+      return {
+        direction: 'SKIP',
+        strength: 0,
+        reason: 'Imbalance neutro no orderbook.',
+        metadata: {
+          bidPressure,
+          askPressure,
+          bidRatio,
+          askRatio,
+        },
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Falha ao calcular orderbook imbalance: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return this.emptySignal('Falha ao consultar orderbook para imbalance.');
+    }
+  }
+
+  private calculateSignal4(endsAtIso: string): Signal4Result {
+    const endsAtMs = Date.parse(endsAtIso);
+    if (!Number.isFinite(endsAtMs)) {
+      return {
+        strength: 0,
+        confidenceMultiplier: 0.8,
+        shouldSkip: false,
+        reason: 'Tempo restante invalido; aplicando multiplicador conservador.',
+      };
+    }
+
+    const remainingSeconds = Math.floor((endsAtMs - Date.now()) / 1000);
+
+    if (remainingSeconds < 60) {
+      return {
+        strength: 0,
+        confidenceMultiplier: 0,
+        shouldSkip: true,
+        reason: 'Menos de 60 segundos restantes: nao entrar.',
+        metadata: { remainingSeconds },
+      };
+    }
+
+    if (remainingSeconds < 180) {
+      return {
+        strength: 0.8,
+        confidenceMultiplier: 0.8,
+        shouldSkip: false,
+        reason: 'Janela de 60-180s: reduzir confianca em 20%.',
+        metadata: { remainingSeconds },
+      };
+    }
+
+    if (remainingSeconds < 270) {
+      return {
+        strength: 1,
+        confidenceMultiplier: 1,
+        shouldSkip: false,
+        reason: 'Janela ideal (180-270s).',
+        metadata: { remainingSeconds },
+      };
+    }
+
+    return {
+      strength: 1,
+      confidenceMultiplier: 1.1,
+      shouldSkip: false,
+      reason: 'Inicio do contrato (>270s): confianca maxima.',
+      metadata: { remainingSeconds },
+    };
+  }
+
+  private async getMarketContext(marketId: string): Promise<MarketContext | null> {
+    const cached = this.marketContextCache.get(marketId);
+    if (cached && Date.now() - cached.cachedAt < Btc5minAnalyzer.MARKET_CACHE_TTL_MS) {
+      return cached.context;
+    }
+
+    const context = await this.fetchMarketContextFromGamma(marketId);
+    if (!context) {
+      return null;
+    }
+
+    this.marketContextCache.set(marketId, {
+      context,
+      cachedAt: Date.now(),
+    });
+
+    return context;
+  }
+
+  private async fetchMarketContextFromGamma(marketId: string): Promise<MarketContext | null> {
+    const endpoint = `${this.gammaApiBaseUrl.replace(/\/$/, '')}/events?active=true&closed=false`;
+
+    try {
+      const response = await fetch(endpoint);
+      if (!response.ok) {
+        return null;
+      }
+
+      const payload = (await response.json()) as unknown;
+      if (!Array.isArray(payload)) {
+        return null;
+      }
+
+      for (const eventEntry of payload) {
+        if (!this.isGammaEventLike(eventEntry)) {
+          continue;
+        }
+
+        for (const market of eventEntry.markets ?? []) {
+          if (market.id !== marketId) {
+            continue;
+          }
+
+          const tokenIds = this.parseStringArray(market.clobTokenIds);
+          if (tokenIds.length < 2) {
+            return null;
+          }
+
+          const outcomes = this.parseStringArray(market.outcomes);
+          const yesIndex = outcomes.findIndex((outcome) => outcome.toLowerCase() === 'yes');
+          const noIndex = outcomes.findIndex((outcome) => outcome.toLowerCase() === 'no');
+
+          const yesTokenId = yesIndex >= 0 ? tokenIds[yesIndex] : tokenIds[0];
+          const noTokenId = noIndex >= 0 ? tokenIds[noIndex] : tokenIds[1];
+
+          const endDate = market.endDate;
+          if (!endDate) {
+            return null;
+          }
+
+          const referencePrice = this.toFiniteNumber(market.reference_price ?? market.referencePrice);
+
+          return {
+            marketId,
+            yesTokenId,
+            noTokenId,
+            endsAt: endDate,
+            startsAt: market.startDate ?? market.createdAt,
+            referencePrice,
+          };
+        }
+      }
+
+      return null;
+    } catch (error) {
+      this.logger.warn(
+        `Falha ao buscar market context na Gamma API: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private async resolveReferencePrice(marketContext: MarketContext): Promise<number> {
+    if (Number.isFinite(marketContext.referencePrice)) {
+      return marketContext.referencePrice as number;
+    }
+
+    if (!marketContext.startsAt) {
+      return Number.NaN;
+    }
+
+    const startsAtMs = Date.parse(marketContext.startsAt);
+    if (!Number.isFinite(startsAtMs)) {
+      return Number.NaN;
+    }
+
+    const kline = await this.fetchOpenKlineAt(startsAtMs);
+    return kline?.open ?? Number.NaN;
+  }
+
+  private async fetchOpenKlineAt(startTimeMs: number): Promise<BinanceKlineRow | null> {
+    const endpoint = `${this.binanceRestBaseUrl}/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1&startTime=${startTimeMs}`;
+
+    try {
+      const response = await fetch(endpoint);
+      if (!response.ok) {
+        return null;
+      }
+
+      const payload = (await response.json()) as unknown;
+      if (!Array.isArray(payload) || payload.length === 0) {
+        return null;
+      }
+
+      const row = this.parseKline(payload[0]);
+      return row;
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchBinanceKlines(limit: number): Promise<BinanceKlineRow[]> {
+    const endpoint = `${this.binanceRestBaseUrl}/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=${limit}`;
+
+    try {
+      const response = await fetch(endpoint);
+      if (!response.ok) {
+        return [];
+      }
+
+      const payload = (await response.json()) as unknown;
+      if (!Array.isArray(payload)) {
+        return [];
+      }
+
+      const rows: BinanceKlineRow[] = [];
+      for (const raw of payload) {
+        const row = this.parseKline(raw);
+        if (row) {
+          rows.push(row);
+        }
+      }
+
+      return rows;
+    } catch {
+      return [];
+    }
+  }
+
+  private parseKline(raw: unknown): BinanceKlineRow | null {
+    if (!Array.isArray(raw) || raw.length < 7) {
+      return null;
+    }
+
+    const openTime = this.toFiniteNumber(raw[0]);
+    const open = this.toFiniteNumber(raw[1]);
+    const high = this.toFiniteNumber(raw[2]);
+    const low = this.toFiniteNumber(raw[3]);
+    const close = this.toFiniteNumber(raw[4]);
+    const volume = this.toFiniteNumber(raw[5]);
+    const closeTime = this.toFiniteNumber(raw[6]);
+
+    if (
+      !Number.isFinite(openTime) ||
+      !Number.isFinite(open) ||
+      !Number.isFinite(high) ||
+      !Number.isFinite(low) ||
+      !Number.isFinite(close) ||
+      !Number.isFinite(volume) ||
+      !Number.isFinite(closeTime)
+    ) {
+      return null;
+    }
+
+    return {
+      openTime,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      closeTime,
+    };
+  }
+
+  private calculateRsi(closes: number[], period: number): number {
+    if (closes.length < period + 1) {
+      return Number.NaN;
+    }
+
+    let gains = 0;
+    let losses = 0;
+
+    for (let i = closes.length - period; i < closes.length; i += 1) {
+      const change = closes[i] - closes[i - 1];
+      if (change >= 0) {
+        gains += change;
+      } else {
+        losses += Math.abs(change);
+      }
+    }
+
+    const avgGain = gains / period;
+    const avgLoss = losses / period;
+
+    if (avgLoss === 0) {
+      return avgGain === 0 ? 50 : 100;
+    }
+
+    const rs = avgGain / avgLoss;
+    return 100 - 100 / (1 + rs);
+  }
+
+  private calculateEma(closes: number[], period: number): number {
+    if (closes.length < period) {
+      return Number.NaN;
+    }
+
+    const multiplier = 2 / (period + 1);
+    let ema = this.average(closes.slice(0, period));
+
+    for (let i = period; i < closes.length; i += 1) {
+      ema = closes[i] * multiplier + ema * (1 - multiplier);
+    }
+
+    return ema;
+  }
+
+  private sumTopLevels(levels: OrderBookLevel[], topN: number): number {
+    return levels
+      .slice(0, topN)
+      .map((level) => this.toFiniteNumber(level.size))
+      .filter((value) => Number.isFinite(value))
+      .reduce((sum, value) => sum + value, 0);
+  }
+
+  private parseRedisJsonNumber(value: string | null): number {
+    if (!value) {
+      return Number.NaN;
+    }
+
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return this.toFiniteNumber(parsed);
+    } catch {
+      return Number.NaN;
+    }
+  }
+
+  private parseStringArray(value: unknown): string[] {
+    if (Array.isArray(value)) {
+      return value.filter((entry): entry is string => typeof entry === 'string');
+    }
+
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      return [];
+    }
+
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+
+      return parsed.filter((entry): entry is string => typeof entry === 'string');
+    } catch {
+      return [];
+    }
+  }
+
+  private toFiniteNumber(value: unknown): number {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? value : Number.NaN;
+    }
+
+    if (typeof value === 'string') {
+      const parsed = Number.parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : Number.NaN;
+    }
+
+    return Number.NaN;
+  }
+
+  private average(values: number[]): number {
+    if (values.length === 0) {
+      return 0;
+    }
+
+    const sum = values.reduce((acc, value) => acc + value, 0);
+    return sum / values.length;
+  }
+
+  private clamp01(value: number): number {
+    if (!Number.isFinite(value)) {
+      return 0;
+    }
+
+    if (value < 0) {
+      return 0;
+    }
+
+    if (value > 1) {
+      return 1;
+    }
+
+    return value;
+  }
+
+  private emptySignal(reason: string): SignalResult {
+    return {
+      direction: 'SKIP',
+      strength: 0,
+      reason,
+    };
+  }
+
+  private skipResult(reason: string): AnalyzeResult {
+    return {
+      direction: 'SKIP',
+      confidence: 0,
+      signals: {
+        lagArbitrage: this.emptySignal(reason),
+        momentumTecnico: this.emptySignal(reason),
+        orderbookImbalance: this.emptySignal(reason),
+        tempoRestante: {
+          shouldSkip: true,
+          confidenceMultiplier: 0,
+          strength: 0,
+          reason,
+        },
+      },
+    };
+  }
+
+  private isGammaEventLike(value: unknown): value is GammaEventLike {
+    if (!value || typeof value !== 'object') {
+      return false;
+    }
+
+    const record = value as Record<string, unknown>;
+    if (record.markets === undefined) {
+      return false;
+    }
+
+    return Array.isArray(record.markets);
+  }
+}
+

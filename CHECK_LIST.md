@@ -202,6 +202,7 @@
 - [x] **Verificar:** evento `price_change` é recebido dentro de 5 segundos após conectar
 
 ### 4.2 — BinanceWsService
+
 - [x] Criar `src/polymarket/binance-ws.service.ts`
 - [x] Conectar em `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker`
 - [x] Parsear campo `c` (currentPrice) do evento como número
@@ -220,51 +221,51 @@
 - [x] **Verificar:** ordens GTC abertas NÃO são canceladas após 15 segundos de bot rodando
 
 ### 4.4 — DashboardGateway (Socket.io)
-- [ ] Instalar `@nestjs/websockets` e `@nestjs/platform-socket.io`
-- [ ] Criar `src/dashboard/dashboard.gateway.ts` com `@WebSocketGateway()`
-- [ ] Validar token JWT no `handleConnection`
-- [ ] Emitir eventos para o cliente:
-  - [ ] `btc:price` — preço BTC ao vivo (a cada tick do Binance WS)
-  - [ ] `signal:new` — novo sinal gerado por uma estratégia
-  - [ ] `signal:executed` — sinal executado com resultado
-  - [ ] `position:update` — posição aberta com PnL atualizado
-  - [ ] `bot:log` — nova linha de log
-  - [ ] `heartbeat:status` — status do heartbeat por conta
-- [ ] Namespace por accountId para isolar dados de contas diferentes
-- [ ] **Verificar:** frontend recebe evento `btc:price` em tempo real
+- [x] Instalar `@nestjs/websockets` e `@nestjs/platform-socket.io`
+- [x] Criar `src/dashboard/dashboard.gateway.ts` com `@WebSocketGateway()`
+- [x] Validar token JWT no `handleConnection`
+- [x] Emitir eventos para o cliente:
+  - [x] `btc:price` — preço BTC ao vivo (a cada tick do Binance WS)
+  - [x] `signal:new` — novo sinal gerado por uma estratégia
+  - [x] `signal:executed` — sinal executado com resultado
+  - [x] `position:update` — posição aberta com PnL atualizado
+  - [x] `bot:log` — nova linha de log
+  - [x] `heartbeat:status` — status do heartbeat por conta
+- [x] Namespace por accountId para isolar dados de contas diferentes
+- [x] **Verificar:** frontend recebe evento `btc:price` em tempo real
 
 ### 4.5 — Frontend Socket Hook
-- [ ] Criar `src/lib/socket.ts` com singleton Socket.io client
-- [ ] Criar `src/hooks/useSocket.ts` com auto-connect/disconnect por lifecycle
-- [ ] Criar `src/store/botStore.ts` com Zustand: `btcPrice`, `botStatus`, `recentLogs`
-- [ ] Criar `src/store/signalStore.ts` com Zustand: `recentSignals` (últimos 50)
-- [ ] **Verificar:** preço BTC aparece no frontend e atualiza visualmente
+- [x] Criar `src/lib/socket.ts` com singleton Socket.io client
+- [x] Criar `src/hooks/useSocket.ts` com auto-connect/disconnect por lifecycle
+- [x] Criar `src/store/botStore.ts` com Zustand: `btcPrice`, `botStatus`, `recentLogs`
+- [x] Criar `src/store/signalStore.ts` com Zustand: `recentSignals` (últimos 50)
+- [x] **Verificar:** preço BTC aparece no frontend e atualiza visualmente
 
 ---
 
 ## FASE 5 — ESTRATÉGIA BTC 5MIN
 
 ### 5.1 — Btc5minAnalyzer
-- [ ] Criar `src/strategies/btc5min/btc5min.analyzer.ts`
-- [ ] Implementar Sinal 1 — Lag Arbitrage:
-  - [ ] Buscar preço referência do contrato Polymarket (campo `reference_price` ou midpoint na abertura)
-  - [ ] Buscar preço atual do Binance (do Redis `btc:price:live`)
-  - [ ] Calcular delta percentual
-  - [ ] Retornar direção e força do sinal (0.0 a 1.0)
-- [ ] Implementar Sinal 2 — Momentum Técnico:
-  - [ ] Buscar candles de 1min BTC via REST Binance: `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=10`
-  - [ ] Calcular RSI(7) simples
-  - [ ] Calcular EMA(3) e EMA(8)
-  - [ ] Calcular volume relativo
-  - [ ] Combinar em score direcional
-- [ ] Implementar Sinal 3 — Orderbook Imbalance:
-  - [ ] Buscar book do token YES do mercado ativo
-  - [ ] Calcular imbalance bid/ask nos top 5 níveis
-  - [ ] Retornar direção com peso
-- [ ] Implementar Sinal 4 — Tempo Restante:
-  - [ ] Calcular segundos restantes do contrato
-  - [ ] Aplicar multiplicador conforme regra do BLUEPRINT
-- [ ] Método `analyze(marketId)` → combina 4 sinais com pesos e retorna:
+- [x] Criar `src/strategies/btc5min/btc5min.analyzer.ts`
+- [x] Implementar Sinal 1 — Lag Arbitrage:
+  - [x] Buscar preço referência do contrato Polymarket (campo `reference_price` ou midpoint na abertura)
+  - [x] Buscar preço atual do Binance (do Redis `btc:price:live`)
+  - [x] Calcular delta percentual
+  - [x] Retornar direção e força do sinal (0.0 a 1.0)
+- [x] Implementar Sinal 2 — Momentum Técnico:
+  - [x] Buscar candles de 1min BTC via REST Binance: `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=10`
+  - [x] Calcular RSI(7) simples
+  - [x] Calcular EMA(3) e EMA(8)
+  - [x] Calcular volume relativo
+  - [x] Combinar em score direcional
+- [x] Implementar Sinal 3 — Orderbook Imbalance:
+  - [x] Buscar book do token YES do mercado ativo
+  - [x] Calcular imbalance bid/ask nos top 5 níveis
+  - [x] Retornar direção com peso
+- [x] Implementar Sinal 4 — Tempo Restante:
+  - [x] Calcular segundos restantes do contrato
+  - [x] Aplicar multiplicador conforme regra do BLUEPRINT
+- [x] Método `analyze(marketId)` → combina 4 sinais com pesos e retorna:
   ```typescript
   { direction: 'UP' | 'DOWN' | 'SKIP', confidence: number, signals: {...} }
   ```
