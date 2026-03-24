@@ -137,28 +137,50 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
       await this.executeCycle();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
+
+      // Ignorar erro "Connection is closed" - normal durante shutdown
+      if (message.includes('Connection is closed') || message.includes('ENOTCONN')) {
+        this.logger.debug(`Ciclo de latencia interrompido: ${message}`);
+        return;
+      }
+
       this.logger.warn(`Ciclo de latencia falhou: ${message}`);
-      await this.redisService.set('lag:viable', 'false', 10);
+      try {
+        await this.redisService.set('lag:viable', 'false', 10);
+      } catch {
+        // Redis pode estar desconectado - ignorar silenciosamente
+      }
+    }
+  }
+
+  private async safeRedisSet(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    try {
+      await this.redisService.set(key, value, ttlSeconds);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.includes('Connection is closed') && !message.includes('ENOTCONN')) {
+        this.logger.error(`Erro ao salvar ${key} no Redis: ${message}`);
+      }
     }
   }
 
   private async executeCycle(): Promise<void> {
     const market = await this.getActiveMarket();
     if (!market) {
-      await this.redisService.set('lag:viable', 'false', 10);
+      await this.safeRedisSet('lag:viable', 'false', 10);
       return;
     }
 
     const livePrice = await this.getLiveBtcPrice();
     if (!Number.isFinite(livePrice)) {
-      await this.redisService.set('lag:viable', 'false', 10);
+      await this.safeRedisSet('lag:viable', 'false', 10);
       return;
     }
 
     const midpoint = await this.tryGetMidpoint(market.yesTokenId, market.marketSlug);
     if (!Number.isFinite(midpoint)) {
       this.activeMarketCache = null;
-      await this.redisService.set('lag:viable', 'false', 10);
+      await this.safeRedisSet('lag:viable', 'false', 10);
       return;
     }
     const nowMs = Date.now();
@@ -170,8 +192,8 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
         timestampMs: nowMs,
       };
 
-      await this.redisService.set('lag:current', '0', 60);
-      await this.redisService.set('lag:viable', 'false', 10);
+      await this.safeRedisSet('lag:current', '0', 60);
+      await this.safeRedisSet('lag:viable', 'false', 10);
       return;
     }
 
@@ -219,16 +241,16 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
     const stats = this.computeStats(nowMs, roundedLag);
 
-    await this.redisService.set('lag:current', String(roundedLag), 60);
-    await this.redisService.set('lag:stats', JSON.stringify(stats), 300);
-    await this.redisService.set(
+    await this.safeRedisSet('lag:current', String(roundedLag), 60);
+    await this.safeRedisSet('lag:stats', JSON.stringify(stats), 300);
+    await this.safeRedisSet(
       'lag:history',
       JSON.stringify(this.measurements.slice(-this.getHistorySize())),
     );
 
     const requiredLagMs = this.getRequiredLagMs();
     const isViable = roundedLag >= requiredLagMs;
-    await this.redisService.set('lag:viable', isViable ? 'true' : 'false', 10);
+    await this.safeRedisSet('lag:viable', isViable ? 'true' : 'false', 10);
   }
 
   private computeStats(nowMs: number, currentLagMs: number): LatencyStats {
