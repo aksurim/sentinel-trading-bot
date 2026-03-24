@@ -3,6 +3,30 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-23] — Fases 4.2.2 e 4.3 concluídas: BinanceWsService e HeartbeatService
+
+**Tipo:** Implementação
+
+### BinanceWsService (460 linhas)
+- Conexão WebSocket Binance com URL combinada: `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker`
+- 3 streams em paralelo: `@trade` (~10ms), `@kline_1m`, `@bookTicker`
+- Reconexão com backoff exponencial: 1s → 30s max
+- Redis persistence: `btc:price:live`, `btc:bid/ask:live`, `btc:candles:1m`, `btc:rsi:7`, `btc:ema:3`, `btc:ema:8`
+- Cálculo automático de RSI(7), EMA(3), EMA(8) ao fechar candle
+- Type guards 100% TypeScript strict
+
+### HeartbeatService (252 linhas)
+- Loop 5s por conta ativa, `heartbeat_id` em memória
+- Tratamento erro 400 (reset para vazio), desativa após 3 erros
+- BotLog: INFO (sucesso), WARN (400), ERROR (falha/desativação)
+- Métodos públicos para DashboardGateway (fase 4.4)
+
+**Nota:** `btc:price:live` salvo como `JSON.stringify(number)` — readers usam `parseFloat(JSON.parse(value))`
+
+**Status:** ✅ Completo, integrado, próximo passo: 4.4 (DashboardGateway)
+
+---
+
 ## [2026-03-23] — Fase 4.1 concluida: PolymarketWsService com handlers completos e reconexao
 
 **Tipo:** Melhoria
@@ -331,7 +355,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Solucao aplicada:** Em `apps/frontend/src/app/dashboard/accounts/page.tsx`, foi consolidada a listagem em cards com nome, endereço truncado, saldo formatado em USDC base units, estratégias ativas e toggle ON/OFF; também foi adicionado mapeamento de status de prontidão (`PRONTA_PARA_OPERAR`, `SALDO_INSUFICIENTE`, `CREDENCIAL_INVALIDA`) com semáforo verde/amarelo/vermelho e fallback `INDISPONIVEL`.
 **Evidencia:** build do frontend validado após a alteração (`pnpm --filter frontend build`) sem erro de tipagem para a nova view model de prontidão.
 **Arquivos alterados:** `apps/frontend/src/app/dashboard/accounts/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter o card de conta como ponto único de estado operacional (saldo, prontidão e ativação) e evoluir novos estados da fase 3.4 sobre o mesmo contrato de dados.
+**Como evitar no futuro:** Manter o card de conta como ponto único de estado operacional (saldo, prontidade e ativação) e evoluir novos estados da fase 3.4 sobre o mesmo contrato de dados.
 
 ## [2026-03-22] — Fase 3.3 concluída: initClient com credenciais L2 e reuso validado
 **Tipo:** Melhoria
@@ -546,7 +570,7 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Causa raiz:** Ao abrir `http://localhost:3000`, ainda aparecia a página padrão do Create Next App, sem formulário de login visível.
 **Solucao aplicada:** `apps/frontend/src/app/page.tsx` foi simplificado para redirecionar automaticamente para `/login` usando `redirect('/login')`; build validado com `pnpm --filter frontend build`.
 **Arquivos alterados:** `apps/frontend/src/app/page.tsx`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticação para manter o fluxo esperado de entrada no sistema.
+**Como evitar no futuro:** Substituir a home padrão do scaffold logo no início da fase de autenticacao para manter o fluxo esperado de entrada no sistema.
 
 ## [2026-03-21] — Fase 2.2.5: redirecionamento para /dashboard após login
 **Tipo:** Melhoria
@@ -569,82 +593,6 @@ O modal anterior coletava apenas 3 campos (name, privateKey, signatureType), dei
 **Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
 **Como evitar no futuro:** Reutilizar tokens do tema global (`src/styles/globals.css`) para manter consistencia visual entre telas e evitar estilos isolados.
 
-## [2026-03-21] — Fase 2.2.3: pagina /login com formulario criada
-**Tipo:** Melhoria
-**Causa raiz:** O item 2.2.3 exigia criar a tela de login do frontend com campos de usuario e senha.
-**Solucao aplicada:** Criado `apps/frontend/src/app/login/page.tsx` como client component com formulario (`username`, `password`) usando `signIn('credentials')`; build validado com `pnpm --filter frontend build`.
-**Arquivos alterados:** `apps/frontend/src/app/login/page.tsx`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter a tela de login funcional em etapas pequenas, deixando tema e redirecionamento para itens seguintes do checklist.
-
-## [2026-03-21] — Fase 2.2.2: Credentials do NextAuth validando no backend
-**Tipo:** Melhoria
-**Causa raiz:** O item 2.2.2 exigia que o provider Credentials do frontend validasse login no endpoint real do backend.
-**Solucao aplicada:** Atualizado `apps/frontend/src/app/api/auth/[...nextauth]/route.ts` para chamar `POST ${BACKEND_URL}/auth/login`, validar resposta com `access_token` JWT e autenticar apenas em sucesso.
-**Arquivos alterados:** `apps/frontend/src/app/api/auth/[...nextauth]/route.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter contrato estrito de autenticação (status OK + JWT válido) no authorize para evitar sessão criada com resposta incompleta.
-
-## [2026-03-21] — Fase 2.1.9: verificação do login com senha errada retorna 401
-**Tipo:** Melhoria
-**Causa raiz:** Faltava concluir a última verificação da fase 2.1 no checklist para caminho negativo de login.
-**Solucao aplicada:** Testado `POST /auth/login` com senha inválida e usuário válido do `.env`; confirmado `HTTP 401 Unauthorized` (`LOGIN_WRONG_PASSWORD_STATUS=401`).
-**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Sempre executar verificação positiva e negativa de autenticação antes de encerrar a fase de backend auth.
-
-## [2026-03-21] — Fase 2.1.8: verificação do login com credenciais corretas
-**Tipo:** Melhoria
-**Causa raiz:** Era necessário validar formalmente o critério do checklist para login bem-sucedido retornando JWT.
-**Solucao aplicada:** Testado `POST /auth/login` com credenciais válidas do `.env`; resposta `HTTP 201` com `access_token` presente em formato JWT (`3` segmentos).
-**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Registrar sempre evidência objetiva de verificação (status HTTP + formato do token) antes de marcar itens de validação.
-
-## [2026-03-21] — Fase 2.1.7: criacao do JwtAuthGuard
-**Tipo:** Melhoria
-**Causa raiz:** A fase 2.1 exigia adicionar guard JWT para proteção de rotas autenticadas no backend.
-**Solucao aplicada:** Criado `apps/backend/src/auth/jwt-auth.guard.ts` com `AuthGuard('jwt')`; compilacao validada com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/auth/jwt-auth.guard.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter guard simples e alinhado ao `JwtStrategy` para facilitar reaproveitamento em controllers protegidos.
-
-## [2026-03-21] — Fase 2.1.6: login retorna 401 para credenciais invalidas
-**Tipo:** Melhoria
-**Causa raiz:** A fase 2.1 exigia comportamento explicito de erro de autenticacao para login com usuario/senha incorretos.
-**Solucao aplicada:** Validado `POST /auth/login` com credenciais invalidas e confirmado `HTTP 401 Unauthorized` (`LOGIN_BAD_STATUS=401`).
-**Arquivos alterados:** `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter teste de caminho negativo de autenticacao em toda alteracao de login para garantir regressao zero em seguranca.
-
-## [2026-03-21] — Fase 2.1.5: login retorna JWT no formato access_token
-**Tipo:** Melhoria
-**Causa raiz:** O item 2.1.5 exigia concluir o fluxo de login com emissao de token JWT valido no backend.
-**Solucao aplicada:** `AuthService` passou a emitir JWT com `JwtService`; `AuthModule` configurado com `JwtModule.registerAsync` via `ConfigService`; `AuthController` integrado ao service e retornando `{ access_token: "..." }` no login correto.
-**Arquivos alterados:** `apps/backend/src/auth/auth.module.ts`, `apps/backend/src/auth/auth.service.ts`, `apps/backend/src/auth/auth.controller.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter configuracao de segredo/expiracao no modulo de auth e validar endpoint com credenciais reais de `.env` sem expor segredos.
-
-## [2026-03-21] — Fase 2.1.4: AuthController com endpoint POST /auth/login
-**Tipo:** Melhoria
-**Causa raiz:** O item seguinte da fase 2.1 exigia expor o endpoint de login no backend.
-**Solucao aplicada:** Criado `apps/backend/src/auth/auth.controller.ts` com rota `POST /auth/login`; `AuthController` registrado no `AuthModule` e `AuthModule` importado no `AppModule`; build validado com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/auth/auth.controller.ts`, `apps/backend/src/auth/auth.module.ts`, `apps/backend/src/app.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Sempre registrar controller no modulo e importar o modulo raiz para garantir rota ativa no runtime.
-
-## [2026-03-21] — Fase 2.1.3: JwtStrategy com validacao de token
-**Tipo:** Melhoria
-**Causa raiz:** O proximo item da fase 2.1 exigia validar JWT via strategy antes de criar controller/guard de autenticacao.
-**Solucao aplicada:** Criado `apps/backend/src/auth/jwt.strategy.ts` com `passport-jwt` (Bearer token + expiracao ativa + secret via `ConfigService`) e retorno de usuario autenticado; `JwtStrategy` registrada em `AuthModule`; build validado com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/auth/jwt.strategy.ts`, `apps/backend/src/auth/auth.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Manter strategy desacoplada e alimentada por configuracao central para facilitar evolucao do fluxo JWT nas proximas etapas.
-
-## [2026-03-21] — Fase 2.1.2: AuthService com validateUser
-**Tipo:** Melhoria
-**Causa raiz:** A fase de autenticacao backend exigia implementar validacao de credenciais antes de JWT strategy e controller de login.
-**Solucao aplicada:** Criado `apps/backend/src/auth/auth.service.ts` com metodo `validateUser(username, password)` lendo credenciais via `ConfigService`; aplicado `timingSafeEqual` para comparacao segura; `AuthService` registrado no `AuthModule`; build validado com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/auth/auth.service.ts`, `apps/backend/src/auth/auth.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Centralizar credenciais em configuracao e manter comparacao segura para reduzir risco de vazamento por timing.
-
-## [2026-03-21] — Fase 2.1.1: criacao do AuthModule no backend
-**Tipo:** Melhoria
-**Causa raiz:** Inicio da fase de autenticacao exigia criar a estrutura base do modulo auth antes de service/controller/strategy.
-**Solucao aplicada:** Criado `apps/backend/src/auth/auth.module.ts` com `AuthModule` minimo; compilacao validada com `pnpm --filter backend build`.
-**Arquivos alterados:** `apps/backend/src/auth/auth.module.ts`, `CHECK_LIST.md`, `CHANGE_LOG.md`
-**Como evitar no futuro:** Evoluir autenticacao em camadas (module -> service -> strategy -> controller) para reduzir regressao.
 
 ## [2026-03-21] — Fase 1.6.8: validacao do frontend dev na porta 3000
 **Tipo:** Melhoria

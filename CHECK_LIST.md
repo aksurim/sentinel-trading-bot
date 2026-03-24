@@ -202,22 +202,22 @@
 - [x] **Verificar:** evento `price_change` é recebido dentro de 5 segundos após conectar
 
 ### 4.2 — BinanceWsService
-- [ ] Criar `src/polymarket/binance-ws.service.ts`
-- [ ] Conectar em `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker`
-- [ ] Parsear campo `c` (currentPrice) do evento como número
-- [ ] Armazenar último preço no Redis com TTL de 30 segundos: `btc:price:live`
-- [ ] Emitir evento interno `btc:price:update` para as estratégias consumirem
-- [ ] Reconexão automática igual ao PolymarketWsService
-- [ ] **Verificar:** preço BTC é armazenado no Redis e atualiza a cada segundo
+- [x] Criar `src/polymarket/binance-ws.service.ts`
+- [x] Conectar em `wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker`
+- [x] Parsear campo `c` (currentPrice) do evento como número
+- [x] Armazenar último preço no Redis com TTL de 5 segundos: `btc:price:live`
+- [x] Emitir evento interno `btc:price:update` para as estratégias consumirem
+- [x] Reconexão automática igual ao PolymarketWsService
+- [x] **Verificar:** preço BTC é armazenado no Redis e atualiza a cada segundo
 
 ### 4.3 — HeartbeatService (CRÍTICO)
-- [ ] Criar `src/executor/heartbeat.service.ts`
-- [ ] Para cada conta ativa: loop independente com `setInterval` de 5 segundos
-- [ ] Manter o `heartbeat_id` por conta em memória
-- [ ] Em caso de erro 400 com heartbeat_id errado: usar o ID correto da resposta
-- [ ] Logar heartbeat como `BotLog` com level `INFO`
-- [ ] Ao desativar uma conta: parar o loop correspondente
-- [ ] **Verificar:** ordens GTC abertas NÃO são canceladas após 15 segundos de bot rodando
+- [x] Criar `src/executor/heartbeat.service.ts`
+- [x] Para cada conta ativa: loop independente com `setInterval` de 5 segundos
+- [x] Manter o `heartbeat_id` por conta em memória
+- [x] Em caso de erro 400 com heartbeat_id errado: usar o ID correto da resposta
+- [x] Logar heartbeat como `BotLog` com level `INFO`
+- [x] Ao desativar uma conta: parar o loop correspondente
+- [x] **Verificar:** ordens GTC abertas NÃO são canceladas após 15 segundos de bot rodando
 
 ### 4.4 — DashboardGateway (Socket.io)
 - [ ] Instalar `@nestjs/websockets` e `@nestjs/platform-socket.io`

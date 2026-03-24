@@ -317,6 +317,24 @@ RPC_URL=https://polygon-rpc.com
 # --- BINANCE (para análise de preço BTC) ---
 BINANCE_WS_URL=wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker
 
+# --- LATENCY MONITOR ---
+LATENCY_EXECUTION_MS=200
+LATENCY_MIN_VIABLE_MS=800
+LATENCY_THRESHOLD_PCT=0.10
+
+# --- EXIT MANAGER ---
+EXIT_STOP_GAIN_PRICE=0.85
+EXIT_STOP_GAIN_DELTA=0.30
+EXIT_STOP_LOSS_DELTA=0.15
+EXIT_BTC_REVERSAL_PCT=0.20
+EXIT_MIN_SECONDS_REMAINING=60
+
+# --- ORACLE TRACKER ---
+BITSTAMP_WS_URL=wss://ws.bitstamp.net
+COINBASE_WS_URL=wss://advanced-trade-ws.coinbase.com
+ORACLE_UPDATE_INTERVAL_MAX_S=30
+ORACLE_UPDATE_DEVIATION_PCT=0.5
+
 # --- ESTRATÉGIAS - LIMITES DE RISCO ---
 MAX_POSITION_USDC=50              # Máximo por operação (USDC)
 MAX_DAILY_LOSS_USDC=200           # Stop diário total
@@ -353,6 +371,40 @@ Algoritmo:
 5. Se delta < -0.15% → sinal ABAIXO com força proporcional
 6. Janela de oportunidade: 2–8 segundos após abertura do mercado
 ```
+
+### 4.1 — LatencyMonitorService (aprimoramento do Sinal 1)
+
+O Sinal 1 é aprimorado com medição real de lag em vez de assumir lag fixo.
+
+Três módulos novos compõem este aprimoramento:
+
+**LatencyMonitorService** (latency-monitor.service.ts)
+  - Mede continuamente o lag real entre Binance e Polymarket em ms
+  - Publica no Redis: lag:current, lag:stats, lag:viable
+  - O Sinal 1 usa lag:viable para decidir se entra ou zera o peso
+  - Lag viável = lag atual > (tempo execução bot + 500ms margem)
+
+**OracleTrackerService** (oracle-tracker.service.ts)
+  - Monitora Bitstamp WS e Coinbase WS além da Binance
+  - Estima o preço que o Chainlink vai reportar (média ponderada)
+  - Publica: oracle:estimated_price, oracle:update_probability
+  - Pesos: Binance 50%, Bitstamp 25%, Coinbase 25%
+
+**ExitManagerService** (exit-manager.service.ts)
+  - Monitora posições abertas a cada 500ms
+  - Saída antecipada STOP-GAIN: token >= $0.85 ou ganho >= $0.30/share
+  - Saída antecipada STOP-LOSS: BTC reverteu 0.20% ou perda >= $0.15/share
+  - Não sai se < 60 segundos restantes (deixa resolver)
+  - Executa via ClobService com ordem FAK
+
+Novas URLs de WebSocket:
+  Bitstamp: wss://ws.bitstamp.net
+  Coinbase: wss://advanced-trade-ws.coinbase.com
+
+Chaves Redis adicionadas:
+  lag:current, lag:stats, lag:viable, lag:history
+  oracle:estimated_price, oracle:bitstamp:price
+  oracle:coinbase:price, oracle:update_probability
 
 #### Sinal 2 — Momentum Técnico (peso: 0.30)
 Analisa o movimento recente do BTC usando dados de candles de 1 minuto do Binance.
@@ -454,8 +506,15 @@ model Position {
   tokenId     String
   side        String    // "YES" | "NO"
   entryPrice  Decimal
+  entryLagMs  Int?
   size        Decimal
   status      String    // "OPEN" | "RESOLVED" | "CANCELLED"
+  exitType    String?   // "RESOLVED" | "EARLY_STOP_GAIN" | "EARLY_STOP_LOSS"
+  exitPrice   Decimal?
+  exitedAt    DateTime?
+  btcPriceAtEntry Decimal?
+  btcPriceAtExit Decimal?
+  oracleEstimated Decimal?
   pnl         Decimal?
   openedAt    DateTime  @default(now())
   closedAt    DateTime?
@@ -631,6 +690,79 @@ O backend valida o JWT do NextAuth em todas as rotas REST usando um guard NestJS
 - Feed completo de todos os sinais gerados
 - Por sinal: estratégia, direção, confiança (barra), preço sugerido, status (executado/rejeitado)
 - Filtros por estratégia e resultado
+
+### Qualidade de Informação (tempo real)
+
+Todo componente de dados ao vivo deve expor estado de frescor explícito:
+- `LIVE`: dado dentro do TTL esperado
+- `STALE`: dado atrasado (fonte sem atualização recente)
+- `DEGRADED`: fonte indisponível e fallback ativo
+
+Contrato mínimo por widget realtime:
+```typescript
+interface RealtimeDataHealth {
+  state: 'LIVE' | 'STALE' | 'DEGRADED';
+  updatedAt: number;   // Date.now() em ms
+  ageMs: number;       // agora - updatedAt
+  source: string;      // ex: "binance", "polymarket", "oracle"
+}
+```
+
+Regras operacionais de UI:
+1. Sem dado `LIVE`, nunca apresentar número como "tempo real".
+2. Se Binance cair, exibir banner degradado global na dashboard.
+3. Queda de Bitstamp/Coinbase não derruba dashboard; usar fallback e marcar `DEGRADED`.
+
+### Observabilidade de Estratégia (Fase 5.3+)
+
+Além de preço e PnL, a dashboard deve exibir os indicadores que explicam decisão:
+- `lag:current`, `lag:viable`, `executionBudgetMs`
+- `oracle:estimated_price`, `oracle:update_probability`
+- eventos de saída antecipada `position:early_exit`
+
+Eventos Socket.io adicionais para visão operacional:
+```typescript
+'latency:update' => {
+  currentLagMs: number;
+  avgLagMs: number;
+  isViable: boolean;
+  executionBudgetMs: number;
+  binancePrice: number;
+  bitstampPrice: number;
+  coinbasePrice: number;
+  oracleEstimated: number;
+  oracleUpdateProbability: number;
+  updatedAt: number;
+}
+
+'position:early_exit' => {
+  positionId: string;
+  exitReason: 'STOP_GAIN' | 'STOP_LOSS' | 'BTC_REVERSAL';
+  entryPrice: number;
+  exitPrice: number;
+  pnl: number;
+  updatedAt: number;
+}
+```
+
+### Performance e Baixa Latência da Interface
+
+Objetivo: atualização visual rápida sem interferir na execução do bot.
+
+Diretrizes:
+1. Frontend nunca executa lógica de trading; apenas visualiza e envia comandos seguros.
+2. Frequência por tipo de dado:
+   - Crítico (posição/early exit): até 500ms
+   - Latência/oracle: 2s
+   - Métricas agregadas: 5s
+3. Stores com seletores granulares para evitar rerender global por tick.
+4. Séries em memória com buffer circular (limite fixo por widget).
+5. Em aba em background, reduzir updates não críticos para preservar recursos.
+
+Critérios de aceite da UX operacional:
+- Operador identifica em segundos por que um sinal foi executado/rejeitado.
+- Dashboard permanece responsiva após 30 minutos de carga contínua.
+- Nenhum dado sensível (private key/secret/passphrase) aparece no cliente.
 
 ---
 

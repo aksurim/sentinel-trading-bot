@@ -115,6 +115,20 @@ ineficiência de preço vs Binance. Confiança mínima: 65%.
 
 Como encontrar os mercados: docs\polymarket\01_mercados_btc5min.md
 
+## LATENCY MONITOR — MÓDULO DE APRIMORAMENTO (Fase 5.3+)
+
+O sistema mede o lag real entre Binance e Polymarket para decidir entradas.
+Especificação completa: LATENCY_MONITOR_SPEC.md na raiz do projeto.
+
+Resumo dos módulos novos (Fase 5.3 a 5.9):
+  LatencyMonitorService  → mede lag em ms, publica lag:current no Redis
+  OracleTrackerService   → monitora Bitstamp + Coinbase, estima preço Chainlink
+  ExitManagerService     → saída antecipada: stop-gain $0.85, stop-loss -$0.15/share
+
+Novas chaves Redis críticas:
+  lag:current, lag:viable → usadas pelo Sinal 1 do Analyzer
+  oracle:estimated_price  → usada pelo Sinal 1 para oracleBonus
+
 ---
 
 ## DEPLOY: RAILWAY (sem Docker, sem terminal)

@@ -8,7 +8,9 @@ import { CommonModule } from './common/common.module';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { DatabaseModule } from './database/database.module';
+import { ExecutorModule } from './executor/executor.module';
 import { PolymarketModule } from './polymarket/polymarket.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
@@ -22,8 +24,10 @@ import { PolymarketModule } from './polymarket/polymarket.module';
     CommonModule,
     AuthModule,
     AccountsModule,
+    ExecutorModule,
     PolymarketModule,
     DatabaseModule,
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService],

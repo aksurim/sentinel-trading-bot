@@ -132,6 +132,23 @@
 
 > Não alterar — stream combinada com os 3 feeds necessários para a estratégia BTC 5min.
 
+## LATENCY MONITOR E ORACLE TRACKER
+
+| Variável | Badge | Descrição |
+|---|---|---|
+| `LATENCY_EXECUTION_MS` | `FIXO = 200` | Tempo estimado de execução bot→Polymarket em ms |
+| `LATENCY_MIN_VIABLE_MS` | `FIXO = 800` | Lag mínimo para considerar entrada viável |
+| `LATENCY_THRESHOLD_PCT` | `FIXO = 0.10` | Desvio mínimo BTC para registrar medição |
+| `EXIT_STOP_GAIN_PRICE` | `VOCÊ DECIDE` | Vender token se atingir este preço (padrão: 0.85) |
+| `EXIT_STOP_GAIN_DELTA` | `VOCÊ DECIDE` | Ou se ganhou N cents/share (padrão: 0.30) |
+| `EXIT_STOP_LOSS_DELTA` | `VOCÊ DECIDE` | Vender se perdeu N cents/share (padrão: 0.15) |
+| `EXIT_BTC_REVERSAL_PCT` | `VOCÊ DECIDE` | Vender se BTC reverteu N% (padrão: 0.20) |
+| `EXIT_MIN_SECONDS_REMAINING` | `FIXO = 60` | Não sair se menos de 60s restantes |
+| `BITSTAMP_WS_URL` | `FIXO` | wss://ws.bitstamp.net |
+| `COINBASE_WS_URL` | `FIXO` | wss://advanced-trade-ws.coinbase.com |
+| `ORACLE_UPDATE_INTERVAL_MAX_S` | `FIXO = 30` | Chainlink atualiza no máximo a cada 30s |
+| `ORACLE_UPDATE_DEVIATION_PCT` | `FIXO = 0.5` | Chainlink atualiza se desvio > 0.5% |
+
 ---
 
 ## ESTRATÉGIAS — Limites de risco
@@ -208,6 +225,24 @@ RPC_URL=https://polygon-mainnet.g.alchemy.com/v2/<SUA_KEY>
 
 # --- BINANCE ---
 BINANCE_WS_URL=wss://stream.binance.com:9443/stream?streams=btcusdt@trade/btcusdt@kline_1m/btcusdt@bookTicker
+
+# --- LATENCY MONITOR ---
+LATENCY_EXECUTION_MS=200
+LATENCY_MIN_VIABLE_MS=800
+LATENCY_THRESHOLD_PCT=0.10
+
+# --- EXIT MANAGER ---
+EXIT_STOP_GAIN_PRICE=0.85
+EXIT_STOP_GAIN_DELTA=0.30
+EXIT_STOP_LOSS_DELTA=0.15
+EXIT_BTC_REVERSAL_PCT=0.20
+EXIT_MIN_SECONDS_REMAINING=60
+
+# --- ORACLE TRACKER ---
+BITSTAMP_WS_URL=wss://ws.bitstamp.net
+COINBASE_WS_URL=wss://advanced-trade-ws.coinbase.com
+ORACLE_UPDATE_INTERVAL_MAX_S=30
+ORACLE_UPDATE_DEVIATION_PCT=0.5
 
 # --- ESTRATEGIAS - LIMITES DE RISCO ---
 MAX_POSITION_USDC=10
