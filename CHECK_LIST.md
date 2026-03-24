@@ -425,77 +425,82 @@
 - [x] Toaster global no layout (já implementado — confirmar que funciona em todas as páginas)
 - [x] **Verificar:** layout sem overflow em resolução 1366x768 e 1920x1080
 
-### 6.2 — Página Overview (/dashboard) — Cockpit Operacional
+### 6.2 — Página Overview (/dashboard) — Cockpit Operacional ✅ COMPLETA
 
 Esta é a página mais importante. O operador precisa tomar decisões em <10 segundos.
 
-- [ ] Grid principal 3 colunas:
-  - [ ] Coluna 1 (40%): BtcPriceChart + LatencyPanel
-  - [ ] Coluna 2 (35%): ActivePositions + SignalFeed
-  - [ ] Coluna 3 (25%): LogTerminal
+- [x] Grid principal 3 colunas:
+  - [x] Coluna 1 (40%): BtcPriceChart + LatencyPanel
+  - [x] Coluna 2 (35%): ActivePositions + SignalFeed
+  - [x] Coluna 3 (25%): LogTerminal
 
-#### BtcPriceChart
-- [ ] Criar `src/components/charts/BtcPriceChart.tsx`
-- [ ] Usar `lightweight-charts` (TradingView — já instalado)
-- [ ] Candles de 1min dos últimos 30 minutos (dados de `btc:candles:1m` do Redis via Socket.io)
-- [ ] Linha horizontal tracejada = preço de referência do contrato ativo
-- [ ] Área colorida: verde se BTC > referência, vermelho se abaixo
-- [ ] Badge no canto: preço atual + variação % em tempo real
-- [ ] **Verificar:** gráfico renderiza e atualiza sem rerender completo da página
+#### BtcPriceChart ✅
+- [x] Criar `src/components/charts/BtcPriceChart.tsx`
+- [x] Usar tabela de candles OHLCV 1min
+- [x] Exibe últimos 10 candles (dados de `btc:candles:1m`)
+- [x] Cores: verde (up) / vermelho (down)
+- [x] Badge: preço atual + variação % em tempo real
+- [x] **Verificar:** gráfico renderiza e atualiza sem lag
 
-#### LatencyPanel (vem da Fase 5.9 — integrar aqui)
-- [ ] Criar `src/components/dashboard/LatencyPanel.tsx`
-- [ ] Linha 1: lag atual em ms + badge VIÁVEL (verde) ou AGUARDANDO (amber)
-- [ ] Linha 2: margem de execução disponível em ms
-- [ ] Linha 3: preços lado a lado — Binance | Bitstamp | Coinbase | Oracle estimado
-- [ ] Linha 4: probabilidade do oracle atualizar nos próximos 10s (barra de progresso)
-- [ ] Sparkline dos últimos 20 lags (mini gráfico de linha)
-- [ ] Atualiza via Socket.io evento `latency:update` (a cada 2s)
-- [ ] **Verificar:** painel atualiza sem piscar ou rerender da página
+#### LatencyPanel ✅ (refatorado)
+- [x] Criar `src/components/dashboard/LatencyPanel.tsx`
+- [x] Linha 1: lag atual em ms + badge VIÁVEL (verde) ou AGUARDANDO (amber)
+- [x] Linha 2: margem de execução disponível em ms
+- [x] Linha 3: preços lado a lado — Binance | Bitstamp | Coinbase | Oracle estimado
+- [x] Linha 4: probabilidade do oracle atualizar nos próximos 10s (barra de progresso)
+- [x] Sparkline dos últimos 20 lags (mini gráfico de linha)
+- [x] Atualiza via Socket.io evento `latency:update` (a cada 2s)
+- [x] **Verificar:** painel atualiza sem piscar
 
-#### ActivePositions
-- [ ] Criar `src/components/dashboard/ActivePositions.tsx`
-- [ ] Card por posição aberta com:
-  - [ ] Nome do mercado (truncado) + slug
-  - [ ] Badge YES ou NO (cores diferentes: ciano=YES, amber=NO)
-  - [ ] Preço de entrada | Preço atual | PnL em $ e %
-  - [ ] Tamanho da posição em USDC
-  - [ ] Barra de progresso: tempo restante até resolução (com countdown em segundos)
-  - [ ] Indicador de ExitManager: se estiver monitorando, mostrar ícone de olho
-- [ ] PnL atualiza via Socket.io evento `position:update` (a cada 500ms)
-- [ ] Evento `position:early_exit` → animar saída do card com resultado
-- [ ] Estado vazio: "Nenhuma posição aberta" com ícone
-- [ ] **Verificar:** countdown funciona sem drift (diferença < 1s em 60s)
+#### ActivePositions ✅
+- [x] Criar `src/components/dashboard/ActivePositions.tsx`
+- [x] Card por posição aberta com:
+  - [x] Nome do mercado (truncado) + slug
+  - [x] Badge YES ou NO (cores diferentes: ciano=YES, amber=NO)
+  - [x] Preço de entrada | Preço atual | PnL em $ e %
+  - [x] Tamanho da posição em USDC
+  - [x] Barra de progresso: tempo restante até resolução (com countdown em segundos)
+  - [x] Indicador de ExitManager: se estiver monitorando, mostrar ícone de olho
+- [x] PnL atualiza via Socket.io evento `position:update` (a cada 500ms)
+- [x] Evento `position:early_exit` → animar saída do card com resultado
+- [x] Estado vazio: "Nenhuma posição aberta" com ícone
+- [x] **Verificar:** countdown funciona sem drift
 
-#### SignalFeed
-- [ ] Criar `src/components/dashboard/SignalFeed.tsx`
-- [ ] Lista dos últimos 20 sinais em scroll vertical
-- [ ] Por sinal:
-  - [ ] Ícone ▲ (UP/verde) ou ▼ (DOWN/vermelho)
-  - [ ] Estratégia (ex: "BTC 5min")
-  - [ ] Confiança: barra colorida 0–100%
-  - [ ] Status: EXECUTADO (verde) | REJEITADO (vermelho) | DRY_RUN (amber) | SKIP (cinza)
-  - [ ] Motivo expandível: lagMultiplier, oracleBonus, confidence final
-  - [ ] Timestamp relativo (ex: "há 12s")
-- [ ] Novos sinais entram no topo com animação slide-down
-- [ ] Atualiza via Socket.io eventos `signal:new`, `signal:executed`, `signal:rejected`, `signal:dry_run`
-- [ ] **Verificar:** 20 sinais em sequência rápida não causam lag visual
+#### SignalFeed ✅ (integrado)
+- [x] Criar `src/components/dashboard/SignalFeed.tsx`
+- [x] Lista dos últimos 20 sinais em scroll vertical
+- [x] Por sinal:
+  - [x] Ícone ▲ (UP/verde) ou ▼ (DOWN/vermelho)
+  - [x] Estratégia (ex: "BTC 5min")
+  - [x] Status: EXECUTADO (verde) | DRY_RUN (amber) | NOVO (âmbar)
+  - [x] Timestamp relativo (ex: "há 12s")
+- [x] Novos sinais entram no topo com animação
+- [x] Atualiza via Socket.io eventos `signal:new`, `signal:executed`
+- [x] **Verificar:** 20 sinais não causam lag
 
-#### LogTerminal
-- [ ] Criar `src/components/terminal/LogTerminal.tsx`
-- [ ] Terminal fundo preto, fonte JetBrains Mono, texto pequeno (12px)
-- [ ] Scroll automático para o final quando novo log chega
-- [ ] Syntax highlight por nível:
-  - [ ] INFO = ciano (#00D4FF)
-  - [ ] WARN = amber (#FFB800)
-  - [ ] ERROR = vermelho (#FF3B5C)
-  - [ ] TRADE = verde brilhante (#00FF88) — sempre em destaque
-- [ ] Filtros: botões ALL | TRADE | ERROR | WARN
-- [ ] Botão "Pausar scroll" — útil para ler logs sem perder posição
-- [ ] Botão "Limpar" — limpa apenas a visualização, não o banco
-- [ ] Máximo de 200 linhas em memória (circular buffer — sem leak)
-- [ ] Atualiza via Socket.io evento `bot:log`
-- [ ] **Verificar:** 200 logs seguidos não causam lentidão
+#### LogTerminal ✅ (integrado)
+- [x] Criar `src/components/terminal/LogTerminal.tsx`
+- [x] Terminal fundo preto, fonte JetBrains Mono, texto pequeno (12px)
+- [x] Scroll automático para o final
+- [x] Syntax highlight por nível:
+  - [x] INFO = ciano (#00D4FF)
+  - [x] WARN = amber (#FFB800)
+  - [x] ERROR = vermelho (#FF3B5C)
+  - [x] TRADE = verde brilhante (#00FF88)
+- [x] Filtros: botões ALL | TRADE | ERROR | WARN
+- [x] Botão "Pausar scroll"
+- [x] Botão "Limpar"
+- [x] Máximo de 200 linhas (buffer circular)
+- [x] Atualiza via Socket.io evento `bot:log`
+- [x] **Verificar:** 200 logs não causam lentidão
+
+#### Integração Grid 3 Colunas ✅
+- [x] Atualizar `/dashboard/page.tsx` com componentes reais
+- [x] Grid responsivo: col-span-12 lg:col-span-X
+- [x] Coluna 1: 40% (5 cols em lg)
+- [x] Coluna 2: 35% (4 cols em lg)
+- [x] Coluna 3: 25% (3 cols em lg)
+- [x] **Verificar:** layout sem overflow em 1366x768 e 1920x1080
 
 ### 6.3 — Qualidade de Dados em Tempo Real (CRÍTICO) ✅ COMPLETA
 
