@@ -297,8 +297,12 @@
   - ✅ 5.11 RiskService com 7 validações
 
   📋 Roteiro: ROTEIRO_VALIDACAO_5.2.15.md na raiz do projeto
-  Quando: Pronto para validação manual pelo operador
-  Risco: até $1 USDC (valor mínimo de operação)
+
+  ⏸️ DECISÃO OPERACIONAL (2026-03-24):
+     Aguardar FASE 6 (Dashboard) estar pronta ANTES de executar validação real.
+     Motivo: Monitorar visualmente na dashboard durante execução da ordem.
+     Sequência: Fase 6 → depois validar 5.2.15
+     Risco: até $1 USDC (valor mínimo de operação)
 
 ### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
 - [x] Criar `src/strategies/btc5min/latency-monitor.service.ts`

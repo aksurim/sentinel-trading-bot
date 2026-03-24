@@ -3,6 +3,41 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Decisão Operacional: Validação 5.2.15 APÓS Fase 6
+
+**Tipo:** Decisão Estratégica
+
+**Contexto:**
+Fase 5 (Estratégia BTC 5min) está 100% completa. Primeira ordem real pode ser executada.
+Mas: sem Dashboard visual, impossível acompanhar entrada/saída em tempo real.
+
+**Decisão:**
+- ❌ NÃO executar validação 5.2.15 agora (sem Dashboard)
+- ✅ SIM executar Fase 6 primeiro (Dashboard Completo)
+- ✅ DEPOIS executar validação 5.2.15 com monitoramento visual
+
+**Justificativa:**
+1. Monitoramento em tempo real (ActivePositions, SignalFeed, LatencyPanel)
+2. Acompanhar P&L atualizado durante transação
+3. Verificar integridade do Socket.io em situação real
+4. Registrar feedback para melhorias na UI
+5. Experiência operacional muito mais segura e profissional
+
+**Sequência:**
+1. ✅ Fase 5 — Estratégia BTC 5min (COMPLETA)
+2. ⏳ Fase 6 — Dashboard Completo (EM DESENVOLVIMENTO)
+3. 🔄 Validação 5.2.15 — Ordem Real (APÓS Fase 6)
+
+**Risco:** até $1 USDC (valor mínimo de operação)
+
+**Documentação:**
+- ROTEIRO_VALIDACAO_5.2.15.md criado com decisão registrada
+- CHECK_LIST.md atualizado (5.2.15 marcado como "PRONTO - aguardando Fase 6")
+
+**Responsabilidade:** Decisão operacional validada com operador (2026-03-24)
+
+---
+
 ## [2026-03-24] — Implementado DRY_RUN Mode (Fase 5.13)
 
 **Tipo:** Configuração de Teste
