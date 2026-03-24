@@ -1,20 +1,58 @@
 'use client';
 
-import React from 'react';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import { StrategiesControl } from '@/components/dashboard/StrategiesControl';
+
+/**
+ * Página: /dashboard/strategies
+ * 
+ * FASE 6.4 — Página Secundária: Controle de Estratégias ✅
+ * 
+ * Features:
+ * - Toggle por estratégia/conta
+ * - Parâmetros editáveis (sliders e inputs)
+ * - Salvamento via API PATCH
+ * - Status de sincronização
+ * 
+ * HISTÓRICO:
+ * - Criado: 2026-03-24
+ * - Etapa: 6.4 Páginas Secundárias
+ * - Status: ✅ Página integrada
+ */
 
 export default function StrategiesPage() {
-  return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-3xl font-bold">Estratégias</h1>
-        <p className="text-slate-400 mt-2">Controle e configuração de estratégias de trading por conta</p>
-      </header>
+  const { data: session, status } = useSession();
+  const router = useRouter();
 
-      {/* Placeholder para desenvolvimento da etapa 6.9.3 */}
-      <div className="bg-slate-800 border border-slate-700 rounded-lg p-8 text-center">
-        <p className="text-slate-400">⚙️ Página de Estratégias — Em desenvolvimento (Etapa 6.9.3)</p>
-        <p className="text-sm text-slate-600 mt-2">Toggles e edição de parâmetros (MIN_CONFIDENCE, MAX_POSITION_USDC, etc)</p>
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      router.push('/login');
+    }
+  }, [status, router]);
+
+  if (status === 'loading') {
+    return (
+      <div className="w-full h-full flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-green-400 mx-auto mb-4"></div>
+          <p className="text-slate-400">Carregando estratégias...</p>
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="w-full h-full flex flex-col gap-6 overflow-y-auto p-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-3xl font-bold text-slate-100 mb-2">⚙️ CONTROLE DE ESTRATÉGIAS</h1>
+        <p className="text-slate-400">Configure parâmetros de cada estratégia por conta</p>
+      </div>
+
+      {/* Conteúdo */}
+      <StrategiesControl />
     </div>
   );
 }
