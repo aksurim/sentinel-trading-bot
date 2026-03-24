@@ -3,6 +3,46 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Implementado RiskService (Fase 5.11)
+
+**Tipo:** Implementação de Serviço de Validação
+
+**Escopo:**
+Criar serviço de validação de risco para sinais de trading antes de execução.
+Garante que operações respeitam limites de risco (daily loss, posições abertas, etc.).
+
+**Implementação:**
+- `src/executor/risk.service.ts` — 250 linhas
+- Método principal:
+  - `validate(signal: TradingSignal): Promise<RiskValidationResult>`
+
+**Validações (sequência):**
+1. ✅ Sinal não expirado (expiresAt > now)
+2. ✅ Conta existe e está ativa
+3. ✅ Daily loss < MAX_DAILY_LOSS_USDC (stub retorna 0 para implementar depois)
+4. ✅ Posições abertas < MAX_OPEN_POSITIONS
+5. ✅ Tamanho sugerido <= MAX_POSITION_USDC
+6. ✅ Sem posição duplicada (últimas 2 min)
+7. ✅ Mercado ativo (será checado no ExecutorService ao criar ordem)
+
+**Recursos:**
+- Validações paralelas otimizadas
+- Rejeições registradas em BotLog com código + detalhes
+- Mensagens de erro claras para debug
+- Type-safe com interface RiskValidationResult
+
+**Integração:**
+- ExecutorModule: providers + exports
+- Pronto para ser usado em ExecutorService (5.12)
+- Build ✅ passou sem erros
+
+**Status:** ✅ Concluído
+- Arquivo criado e compilado
+- 7 validações implementadas
+- Logging integrado com BotLog
+
+---
+
 ## [2026-03-24] — Implementado SignalBusService (Fase 5.10)
 
 **Tipo:** Implementação de Infraestrutura

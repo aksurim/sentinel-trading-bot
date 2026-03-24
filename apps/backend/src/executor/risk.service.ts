@@ -1,0 +1,246 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../database/prisma.service';
+
+/**
+ * Interface mínima de TradingSignal para validação
+ */
+interface TradingSignal {
+  id: string;
+  accountId: string;
+  marketId: string;
+  tokenId: string;
+  strategyId: string;
+  expiresAt: number;
+  suggestedSize?: number;
+  [key: string]: unknown;
+}
+
+/**
+ * Resultado da validação de risco
+ */
+export interface RiskValidationResult {
+  approved: boolean;
+  reason?: string;
+  rejectCode?: string;
+}
+
+/**
+ * RiskService - Validação de risco para sinais de trading
+ *
+ * Responsável por:
+ * - Validar sinais antes de execução
+ * - Garantir limites de risco (daily loss, posições abertas, etc.)
+ * - Registrar rejeições em BotLog
+ *
+ * Validações (nesta ordem):
+ * 1. Sinal não expirado
+ * 2. Conta existe e está ativa
+ * 3. Daily loss < MAX_DAILY_LOSS_USDC
+ * 4. Posições abertas < MAX_OPEN_POSITIONS
+ * 5. Tamanho sugerido <= MAX_POSITION_USDC
+ * 6. Sem posição duplicada (últimas 2 min)
+ * 7. Mercado ainda está ativo (não resolvido)
+ */
+@Injectable()
+export class RiskService {
+  private readonly logger = new Logger('RiskService');
+
+  private readonly maxPositionUsdc: number;
+  private readonly maxDailyLossUsdc: number;
+  private readonly maxOpenPositions: number;
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly prismaService: PrismaService
+  ) {
+    this.maxPositionUsdc = this.configService.get<number>(
+      'MAX_POSITION_USDC',
+      1
+    );
+    this.maxDailyLossUsdc = this.configService.get<number>(
+      'MAX_DAILY_LOSS_USDC',
+      1
+    );
+    this.maxOpenPositions = this.configService.get<number>(
+      'MAX_OPEN_POSITIONS',
+      5
+    );
+
+    this.logger.log(
+      `RiskService inicializado com limites: ` +
+      `max_position=${this.maxPositionUsdc}$, ` +
+      `max_daily_loss=${this.maxDailyLossUsdc}$, ` +
+      `max_open=${this.maxOpenPositions}`
+    );
+  }
+
+  /**
+   * Validar sinal antes de execução
+   * Retorna { approved: true } ou { approved: false, reason, rejectCode }
+   */
+  async validate(signal: TradingSignal): Promise<RiskValidationResult> {
+    try {
+      // Validação 1: Sinal não expirado
+      if (signal.expiresAt < Date.now()) {
+        return this.rejectSignal(
+          'SIGNAL_EXPIRED',
+          `Sinal expirou em ${new Date(signal.expiresAt).toISOString()}`
+        );
+      }
+
+      // Validação 2: Conta existe e está ativa
+      const account = await this.prismaService.account.findUnique({
+        where: { id: signal.accountId },
+      });
+
+      if (!account) {
+        return this.rejectSignal(
+          'ACCOUNT_NOT_FOUND',
+          `Conta ${signal.accountId} não existe`
+        );
+      }
+
+      if (!account.isActive) {
+        return this.rejectSignal(
+          'ACCOUNT_INACTIVE',
+          `Conta ${signal.accountId} está desativada`
+        );
+      }
+
+      // Validação 3: Daily loss < MAX_DAILY_LOSS_USDC
+      const dailyLoss = await this.calculateDailyLoss(signal.accountId);
+      if (dailyLoss < -this.maxDailyLossUsdc) {
+        await this.logRejection(signal, 'DAILY_LOSS_EXCEEDED', dailyLoss);
+        return this.rejectSignal(
+          'DAILY_LOSS_EXCEEDED',
+          `Daily loss de $${Math.abs(dailyLoss).toFixed(2)} excede limite de $${this.maxDailyLossUsdc}`
+        );
+      }
+
+      // Validação 4: Posições abertas < MAX_OPEN_POSITIONS
+      const openPositionsCount = await this.prismaService.position.count({
+        where: {
+          accountId: signal.accountId,
+          status: 'OPEN',
+        },
+      });
+
+      if (openPositionsCount >= this.maxOpenPositions) {
+        await this.logRejection(
+          signal,
+          'MAX_POSITIONS_REACHED',
+          openPositionsCount
+        );
+        return this.rejectSignal(
+          'MAX_POSITIONS_REACHED',
+          `Conta tem ${openPositionsCount} posições abertas (máximo: ${this.maxOpenPositions})`
+        );
+      }
+
+      // Validação 5: Tamanho sugerido <= MAX_POSITION_USDC
+      const suggestedSize = signal.suggestedSize || this.maxPositionUsdc;
+      if (suggestedSize > this.maxPositionUsdc) {
+        await this.logRejection(signal, 'POSITION_SIZE_EXCEEDED', suggestedSize);
+        return this.rejectSignal(
+          'POSITION_SIZE_EXCEEDED',
+          `Tamanho de $${suggestedSize.toFixed(2)} excede limite de $${this.maxPositionUsdc}`
+        );
+      }
+
+      // Validação 6: Sem posição duplicada (últimas 2 min)
+      const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000);
+      const duplicatePosition = await this.prismaService.position.findFirst({
+        where: {
+          accountId: signal.accountId,
+          marketId: signal.marketId,
+          openedAt: {
+            gte: twoMinutesAgo,
+          },
+        },
+      });
+
+      if (duplicatePosition) {
+        await this.logRejection(signal, 'DUPLICATE_POSITION', duplicatePosition.id);
+        return this.rejectSignal(
+          'DUPLICATE_POSITION',
+          `Posição duplicada no mesmo mercado em ${duplicatePosition.openedAt.toISOString()}`
+        );
+      }
+
+      // Validação 7: Mercado ainda está ativo (verifica em Trade)
+      // Nota: A verificação de mercado resolvido é feita no ExecutorService
+      // quando tenta criar a ordem (será rejeitado com erro 404 da API)
+
+      // ✅ Sinal aprovado!
+      this.logger.debug(
+        `[${signal.accountId}] Sinal aprovado: ${signal.strategyId} | ` +
+        `Mercado: ${signal.marketId} | Tamanho: $${suggestedSize.toFixed(2)}`
+      );
+
+      return { approved: true };
+    } catch (error) {
+      this.logger.error(`Erro ao validar sinal: ${error.message}`);
+      return this.rejectSignal(
+        'VALIDATION_ERROR',
+        `Erro interno: ${error.message}`
+      );
+    }
+  }
+
+  /**
+   * Calcular daily loss da conta (P&L negativo das últimas 24h)
+   * Para esta versão inicial, retorna 0 (será implementado em fase posterior)
+   */
+  private async calculateDailyLoss(accountId: string): Promise<number> {
+    // TODO: Implementar cálculo real de daily loss comparando preços de entrada/saída
+    // Por enquanto retorna 0 para não bloquear
+    return 0;
+  }
+
+  /**
+   * Helper: rejeitar sinal com código e razão
+   */
+  private rejectSignal(
+    rejectCode: string,
+    reason: string
+  ): RiskValidationResult {
+    this.logger.warn(`Sinal rejeitado [${rejectCode}]: ${reason}`);
+    return {
+      approved: false,
+      reason,
+      rejectCode,
+    };
+  }
+
+  /**
+   * Registrar rejeição em BotLog
+   */
+  private async logRejection(
+    signal: TradingSignal,
+    rejectCode: string,
+    details: unknown
+  ): Promise<void> {
+    try {
+      await this.prismaService.botLog.create({
+        data: {
+          accountId: signal.accountId,
+          level: 'WARN',
+          message: `Sinal rejeitado: ${rejectCode}`,
+          metadata: {
+            signalId: signal.id,
+            strategyId: signal.strategyId,
+            marketId: signal.marketId,
+            rejectCode,
+            details: String(details),
+          } as any, // Casting para evitar erro de tipo no Prisma JSON
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Falha ao registrar rejeição: ${error.message}`);
+    }
+  }
+}
+
+
+

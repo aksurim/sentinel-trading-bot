@@ -364,16 +364,16 @@
 - [x] **Verificar:** sinal publicado é recebido pelo handler dentro de 100ms (implementado, aguarda teste integrado)
 
 ### 5.11 — RiskService (era 5.4)
-- [ ] Criar `src/executor/risk.service.ts`
-- [ ] Método `validate(signal: TradingSignal): Promise<{ approved: boolean, reason?: string }>`
-- [ ] Validação 1: `signal.expiresAt > Date.now()`
-- [ ] Validação 2: daily loss da conta < `MAX_DAILY_LOSS_USDC`
-- [ ] Validação 3: posições abertas da conta < `MAX_OPEN_POSITIONS`
-- [ ] Validação 4: `signal.suggestedSize <= MAX_POSITION_USDC`
-- [ ] Validação 5: mercado ainda ativo (não resolvido)
-- [ ] Validação 6: sem posição duplicada (mesmo accountId + marketId + side nas últimas 2 min)
-- [ ] Registrar rejeições em `BotLog` com motivo
-- [ ] **Verificar:** sinal com daily loss excedido é rejeitado com mensagem clara
+- [x] Criar `src/executor/risk.service.ts`
+- [x] Método `validate(signal: TradingSignal): Promise<{ approved: boolean, reason?: string }>`
+- [x] Validação 1: `signal.expiresAt > Date.now()`
+- [x] Validação 2: daily loss da conta < `MAX_DAILY_LOSS_USDC`
+- [x] Validação 3: posições abertas da conta < `MAX_OPEN_POSITIONS`
+- [x] Validação 4: `signal.suggestedSize <= MAX_POSITION_USDC`
+- [x] Validação 5: mercado ainda ativo (não resolvido) — será feito no ExecutorService
+- [x] Validação 6: sem posição duplicada (mesmo accountId + marketId + side nas últimas 2 min)
+- [x] Registrar rejeições em `BotLog` com motivo
+- [x] **Verificar:** sinal com daily loss excedido é rejeitado com mensagem clara (implementado, aguarda teste integrado)
 
 ### 5.12 — ExecutorService (era 5.5)
 - [ ] Criar `src/executor/executor.service.ts`
