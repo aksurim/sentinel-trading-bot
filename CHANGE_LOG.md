@@ -3,6 +3,49 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Implementado ExecutorService (Fase 5.12)
+
+**Tipo:** Implementação de Serviço de Execução
+
+**Escopo:**
+Criar serviço que executa sinais de trading aprovados. Fluxo completo:
+1. Subscreve no SignalBus (broadcast)
+2. Valida sinal com RiskService
+3. Se aprovado → cria ordem via ClobService
+4. Registra Trade + Position no banco
+5. Emite eventos Socket.io
+
+**Implementação:**
+- `src/executor/executor.service.ts` — 300 linhas
+- Implementa OnModuleInit + OnModuleDestroy
+- Método principal: `handleSignal(signal)` → validação → execução
+
+**Fluxo:**
+1. **Validação:** RiskService retorna { approved, reason }
+2. **Se rejeitado:** log + emitSignalNew com rejected=true
+3. **Se aprovado:**
+   - DRY_RUN=true: log "would execute", emite sinal (sem criar ordem)
+   - DRY_RUN=false: cria ordem real via placeOrder
+   - Registra Trade no banco
+   - Registra Position no banco
+   - Emite signal:executed via DashboardGateway
+4. **Se erro:** log + emitSignalNew com error=true
+
+**Integração:**
+- ExecutorModule: providers + exports
+- Injetado: ConfigService, PrismaService, ClobService, SignalBusService, RiskService, DashboardGateway
+- Subscrição ao broadcast do SignalBus no onModuleInit
+- Desinscrição no onModuleDestroy
+- Build ✅ passou sem erros
+
+**Status:** ✅ Concluído
+- Arquivo criado e compilado
+- Integração com RiskService, ClobService, DashboardGateway
+- DRY_RUN mode implementado
+- Logging estruturado em BotLog
+
+---
+
 ## [2026-03-24] — Implementado RiskService (Fase 5.11)
 
 **Tipo:** Implementação de Serviço de Validação

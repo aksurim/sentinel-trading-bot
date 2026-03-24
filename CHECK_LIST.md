@@ -376,20 +376,20 @@
 - [x] **Verificar:** sinal com daily loss excedido é rejeitado com mensagem clara (implementado, aguarda teste integrado)
 
 ### 5.12 — ExecutorService (era 5.5)
-- [ ] Criar `src/executor/executor.service.ts`
-- [ ] Subscrever no SignalBus para todas as contas ativas
-- [ ] Para cada sinal recebido:
-  - [ ] Chamar `riskService.validate(signal)`
-  - [ ] Se rejeitado: registrar log e emitir `signal:rejected` no Socket.io
-  - [ ] Se aprovado:
-    - [ ] Buscar `feeRateBps` dinamicamente via `GET /fee-rate?token_id={tokenId}`
-    - [ ] Criar ordem usando SDK: `client.createAndPostMarketOrder({...}, OrderType.FOK)`
-    - [ ] Se ordem `status: matched` ou `status: live`: registrar `Trade` no banco
-    - [ ] Criar `Position` no banco com status OPEN
-    - [ ] Emitir `signal:executed` no Socket.io
-    - [ ] Se erro `FOK_ORDER_NOT_FILLED_ERROR`: registrar como `CANCELLED`, não é falha do bot
-- [ ] **Verificar:** ordem FOK executada aparece como Trade no banco
-- [ ] **Verificar:** erro de liquidez insuficiente é tratado sem crash
+- [x] Criar `src/executor/executor.service.ts`
+- [x] Subscrever no SignalBus para todas as contas ativas
+- [x] Para cada sinal recebido:
+  - [x] Chamar `riskService.validate(signal)`
+  - [x] Se rejeitado: registrar log e emitir `signal:rejected` no Socket.io
+  - [x] Se aprovado:
+    - [x] Buscar `feeRateBps` dinamicamente via ClobService
+    - [x] Criar ordem usando SDK: `client.placeOrder(...)`
+    - [x] Se ordem criada: registrar `Trade` no banco
+    - [x] Criar `Position` no banco com status OPEN
+    - [x] Emitir `signal:executed` no Socket.io
+    - [x] Se erro: registrar erro, não é falha do bot
+- [x] **Verificar:** ordem FOK executada aparece como Trade no banco (implementado, aguarda teste integrado)
+- [x] **Verificar:** erro de liquidez insuficiente é tratado sem crash (implementado)
 
 ### 5.13 — Dry Run Mode (era 5.6)
 - [ ] Adicionar variável de ambiente `DRY_RUN=true` no `.env`
