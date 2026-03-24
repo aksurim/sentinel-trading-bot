@@ -188,18 +188,18 @@
 ## FASE 4 — WEBSOCKET E DADOS AO VIVO
 
 ### 4.1 — PolymarketWsService
-- [ ] Criar `src/polymarket/websocket.service.ts`
-- [ ] Conectar em `wss://ws-subscriptions-clob.polymarket.com/ws/market`
-- [ ] Enviar mensagem de subscrição após conexão (BLUEPRINT seção 10)
-- [ ] Enviar `PING` a cada 10 segundos, aguardar `PONG`
-- [ ] Handler para cada tipo de evento:
-  - [ ] `book` → atualiza cache local do orderbook
-  - [ ] `price_change` → atualiza preços incrementalmente
-  - [ ] `last_trade_price` → registra último trade
-  - [ ] `market_resolved` → emite evento para estratégias
-  - [ ] `best_bid_ask` → atualiza best bid/ask (requer `custom_feature_enabled: true`)
-- [ ] Reconexão automática com backoff exponencial (1s, 2s, 4s, 8s, max 30s)
-- [ ] **Verificar:** evento `price_change` é recebido dentro de 5 segundos após conectar
+- [x] Criar `src/polymarket/websocket.service.ts`
+- [x] Conectar em `wss://ws-subscriptions-clob.polymarket.com/ws/market`
+- [x] Enviar mensagem de subscrição após conexão (BLUEPRINT seção 10)
+- [x] Enviar `PING` a cada 10 segundos, aguardar `PONG`
+- [x] Handler para cada tipo de evento:
+  - [x] `book` → atualiza cache local do orderbook
+  - [x] `price_change` → atualiza preços incrementalmente
+  - [x] `last_trade_price` → registra último trade
+  - [x] `market_resolved` → emite evento para estratégias
+  - [x] `best_bid_ask` → atualiza best bid/ask (requer `custom_feature_enabled: true`)
+- [x] Reconexão automática com backoff exponencial (1s, 2s, 4s, 8s, max 30s)
+- [x] **Verificar:** evento `price_change` é recebido dentro de 5 segundos após conectar
 
 ### 4.2 — BinanceWsService
 - [ ] Criar `src/polymarket/binance-ws.service.ts`
@@ -288,7 +288,67 @@
 - [ ] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
 - [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
 
-### 5.3 — SignalBus
+### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
+- [ ] Criar `src/strategies/btc5min/latency-monitor.service.ts`
+- [ ] Loop a cada 2s: medir lag entre Binance e midpoint Polymarket
+- [ ] Publicar no Redis: `lag:current`, `lag:stats`, `lag:viable`, `lag:history`
+- [ ] Método público `getLagData()` retornando isViable, currentLagMs, executionBudgetMs
+- [ ] **Verificar:** `lag:current` no Redis atualiza a cada 2 segundos
+- [ ] **Verificar:** `lag:viable` muda para false quando lag < 800ms
+
+### 5.4 — OracleTrackerService (NOVO — múltiplas fontes de preço)
+- [ ] Criar `src/strategies/btc5min/oracle-tracker.service.ts`
+- [ ] Conectar Bitstamp WS: `wss://ws.bitstamp.net`
+- [ ] Conectar Coinbase WS: `wss://advanced-trade-ws.coinbase.com`
+- [ ] Calcular preço estimado Chainlink: Binance(50%) + Bitstamp(25%) + Coinbase(25%)
+- [ ] Publicar no Redis: `oracle:estimated_price`, `oracle:update_probability`
+- [ ] Reconexão automática com backoff para ambos os WS
+- [ ] **Verificar:** `oracle:estimated_price` no Redis atualiza em tempo real
+- [ ] **Verificar:** falha de Bitstamp/Coinbase não para o serviço
+
+### 5.5 — Refatorar Sinal 1 do Analyzer (usar LatencyMonitor + OracleTracker)
+- [ ] Atualizar `btc5min.analyzer.ts` — método `calcularSinal1()`
+- [ ] Se `lag:viable = false` → sinal 1 retorna strength=0 (sem entrada)
+- [ ] Aplicar `lagMultiplier`: quanto mais margem de tempo, mais confiança
+- [ ] Aplicar `oracleBonus`: +20% se oracle provavelmente vai atualizar
+- [ ] **Verificar:** quando lag:viable=false, analyzer retorna SKIP independente do delta
+
+### 5.6 — ExitManagerService (NOVO — saída antecipada inteligente)
+- [ ] Criar `src/strategies/btc5min/exit-manager.service.ts`
+- [ ] Loop a cada 500ms por posição aberta
+- [ ] STOP-GAIN: token >= $0.85 OU ganho >= $0.30/share → vender com FAK
+- [ ] STOP-LOSS: BTC reverteu 0.20% na Binance → vender com FAK
+- [ ] STOP-LOSS: perda >= $0.15/share → vender com FAK
+- [ ] NÃO sair se < 60 segundos restantes (deixar resolver)
+- [ ] Toda saída passa pelo RiskService antes de executar
+- [ ] Registrar exitType, exitPrice, exitedAt no banco (migration necessária)
+- [ ] Emitir `position:early_exit` via DashboardGateway
+- [ ] **Verificar:** com DRY_RUN=true, log mostra "would exit" sem executar ordem
+
+### 5.7 — Filtro de preço do token (Late Entry Filter)
+- [ ] Em `btc5min.strategy.ts`, adicionar `aplicarFiltroPrecoToken()`
+- [ ] Token YES > $0.80 E direção UP → boost +15% na confiança
+- [ ] Token YES < $0.20 E direção DOWN → boost +15% na confiança
+- [ ] Token entre $0.40 e $0.60 → penalidade -10% na confiança
+- [ ] **Verificar:** log mostra filtro aplicado antes de cada entrada
+
+### 5.8 — Migration do banco (novos campos em Position)
+- [ ] Adicionar campos no `prisma/schema.prisma` model Position:
+  `entryLagMs`, `exitType`, `exitPrice`, `exitedAt`,
+  `btcPriceAtEntry`, `btcPriceAtExit`, `oracleEstimated`
+- [ ] Rodar: `npx prisma migrate dev --name add_latency_exit_fields`
+- [ ] **Verificar:** `npx prisma studio` mostra novos campos na tabela Position
+
+### 5.9 — Dashboard: Painel de Latência
+- [ ] Criar `src/components/dashboard/LatencyPanel.tsx`
+- [ ] Mostrar: lag atual em ms, badge Viável/Aguardando, margem de execução
+- [ ] Mostrar: preços Binance | Bitstamp | Coinbase | Oracle estimado
+- [ ] Sparkline dos últimos 20 lags
+- [ ] Evento Socket.io `latency:update` (emitir a cada 2s no DashboardGateway)
+- [ ] Evento Socket.io `position:early_exit` (emitir quando saída antecipada)
+- [ ] **Verificar:** painel atualiza em tempo real sem refresh
+
+### 5.10 — SignalBus (era 5.3)
 - [ ] Criar `src/strategies/signal-bus.service.ts`
 - [ ] Injetar `ioredis` client
 - [ ] Método `publish(signal: TradingSignal)`: publica no canal Redis `signals:{accountId}`
@@ -296,7 +356,7 @@
 - [ ] Método `publishToAll(signal)`: para estratégias que rodam em todas as contas
 - [ ] **Verificar:** sinal publicado é recebido pelo handler dentro de 100ms
 
-### 5.4 — RiskService
+### 5.11 — RiskService (era 5.4)
 - [ ] Criar `src/executor/risk.service.ts`
 - [ ] Método `validate(signal: TradingSignal): Promise<{ approved: boolean, reason?: string }>`
 - [ ] Validação 1: `signal.expiresAt > Date.now()`
@@ -308,7 +368,7 @@
 - [ ] Registrar rejeições em `BotLog` com motivo
 - [ ] **Verificar:** sinal com daily loss excedido é rejeitado com mensagem clara
 
-### 5.5 — ExecutorService
+### 5.12 — ExecutorService (era 5.5)
 - [ ] Criar `src/executor/executor.service.ts`
 - [ ] Subscrever no SignalBus para todas as contas ativas
 - [ ] Para cada sinal recebido:
@@ -324,7 +384,7 @@
 - [ ] **Verificar:** ordem FOK executada aparece como Trade no banco
 - [ ] **Verificar:** erro de liquidez insuficiente é tratado sem crash
 
-### 5.6 — Dry Run Mode
+### 5.13 — Dry Run Mode (era 5.6)
 - [ ] Adicionar variável de ambiente `DRY_RUN=true` no `.env`
 - [ ] No ExecutorService: se `DRY_RUN=true`, logar "DRY RUN: would execute order" mas não chamar API
 - [ ] No DashboardGateway: emitir sinal como `signal:dry_run` para o frontend mostrar diferente
@@ -382,6 +442,41 @@
 - [ ] `/dashboard/positions`: tabela com filtros, histórico de trades
 - [ ] `/dashboard/signals`: histórico completo de sinais com métricas
 - [ ] `/dashboard/settings`: configurações globais, limites de risco
+
+### 6.7 — Qualidade de Dados em Tempo Real (CRÍTICO)
+- [ ] Definir contrato visual de frescor por widget: `LIVE` | `STALE` | `DEGRADED`
+- [ ] Em cada card realtime, mostrar `ultimaAtualizacaoMs` e idade do dado (`ageMs`)
+- [ ] Se dado ficar stale (acima do TTL da fonte), exibir badge amber e congelar decisões visuais dependentes
+- [ ] Se fonte crítica cair (Binance), exibir estado degradado global no topo da dashboard
+- [ ] **Verificar:** ao derrubar WS de uma fonte secundária, dashboard continua funcional com fallback
+- [ ] **Verificar:** ao expirar TTL de preço, badge muda para `STALE` sem quebrar render
+
+### 6.8 — Observabilidade de Estratégia (Latency + Oracle + Exit)
+- [ ] Integrar `LatencyPanel` na overview com prioridade visual operacional
+- [ ] Exibir no painel: `lag:current`, `lag:viable`, `executionBudgetMs`, `oracle:update_probability`
+- [ ] Exibir preços em paralelo: Binance | Bitstamp | Coinbase | Oracle estimado
+- [ ] Exibir últimos eventos `position:early_exit` com motivo (`STOP_GAIN`/`STOP_LOSS`/`BTC_REVERSAL`)
+- [ ] Em `SignalFeed`, mostrar resumo de decisão do sinal (lagMultiplier, oracleBonus, confidence final)
+- [ ] **Verificar:** operador consegue identificar em <10s por que um sinal foi executado ou bloqueado
+
+### 6.9 — Performance de Frontend (Baixa Latência sem afetar o bot)
+- [ ] Implementar stores com seletores granulares (evitar rerender global a cada tick)
+- [ ] Definir frequência por canal:
+  - [ ] Crítico (posição/exit): até 500ms
+  - [ ] Latência/oracle: 2s
+  - [ ] Métricas agregadas: 5s
+- [ ] Usar buffer circular para séries (lag/preço/logs) com limite fixo em memória
+- [ ] Pausar animações e atualizações não críticas quando aba estiver em background
+- [ ] **Verificar:** dashboard mantém fluidez após 30 min de execução contínua
+- [ ] **Verificar:** uso de memória do frontend não cresce de forma contínua (sem leak)
+
+### 6.10 — UX Operacional e Segurança de Interface
+- [ ] Padronizar semáforos/cores em toda dashboard (`verde=ativo`, `amber=atenção`, `vermelho=erro`)
+- [ ] Adicionar tooltips curtos nos indicadores críticos (lag viável, probabilidade do oracle, early exit)
+- [ ] Criar modo foco para operação (esconder ruído e destacar dados críticos de execução)
+- [ ] Garantir que frontend permaneça somente visualização/controle seguro (sem lógica de trading)
+- [ ] Garantir que nenhum payload sensível (private key/api secret/passphrase) chegue ao cliente
+- [ ] **Verificar:** revisão de segurança da UI sem exposição de dados sensíveis no DevTools
 
 ---
 

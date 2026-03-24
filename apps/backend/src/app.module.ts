@@ -8,6 +8,7 @@ import { CommonModule } from './common/common.module';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { DatabaseModule } from './database/database.module';
+import { PolymarketModule } from './polymarket/polymarket.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { DatabaseModule } from './database/database.module';
     CommonModule,
     AuthModule,
     AccountsModule,
+    PolymarketModule,
     DatabaseModule,
   ],
   controllers: [AppController],

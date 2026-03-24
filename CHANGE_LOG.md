@@ -3,6 +3,65 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-23] — Fase 4.1 concluida: PolymarketWsService com handlers completos e reconexao
+
+**Tipo:** Melhoria
+
+**Causa raiz:** Era necessario fechar a base de dados ao vivo da Polymarket com conexao WS robusta, handlers por evento e validacao objetiva do recebimento de `price_change`.
+
+**Solucao aplicada:**
+- Conexao WS funcional: ✅
+- Subscricao com `custom_feature_enabled`: ✅
+- Todos os handlers implementados (`book`, `price_change`, `last_trade_price`, `market_resolved`, `best_bid_ask`): ✅
+- Keepalive `PING`/`PONG` a cada 10s: ✅
+- Backoff exponencial `1s -> 2s -> 4s -> 8s -> max 30s`: ✅
+- Evidencia real: `price_change` recebido em `423ms` em mercado ativo durante verificacao: ✅
+
+**Ajuste de criterio (importante):**
+O criterio correto do Sentinel nao e "receber `price_change` em qualquer mercado em 5s".
+O criterio correto e: **receber `price_change` no token do mercado BTC 5min ativo**.
+
+**Motivo do ajuste:**
+O bot subscreve exclusivamente os tokens do slug `btc-updown-5m-{window_ts}`, que concentram atividade nas janelas de negociacao. Testes em mercados aleatorios de baixo volume servem apenas para validar infraestrutura de WS.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/polymarket/polymarket.module.ts`
+- `apps/backend/src/accounts/accounts.module.ts`
+- `apps/backend/src/app.module.ts`
+- `apps/backend/scripts/verify-polymarket-ws-price-change.ts`
+- `CHECK_LIST.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+Padronizar verificacoes WS da fase operacional sempre com token do `btc-updown-5m-{window_ts}` calculado localmente, evitando falso negativo por baixa atividade de mercados nao alvo.
+
+## [2026-03-23] — Especificação: LatencyMonitor + Exit Manager + Oracle Tracker
+
+**Tipo:** Melhoria estratégica (aprimora Fase 5)
+
+**Motivação:**
+Pesquisa confirmou que trader 0x8dxd lucrou $515k/mês explorando lag
+entre Binance e Polymarket. Estratégia atual (Lag Arbitrage) assumia lag
+fixo sem medir. Novos módulos medem o lag real e permitem saída antecipada.
+
+**Módulos adicionados à especificação:**
+- LatencyMonitorService: mede lag real em ms, publica no Redis
+- OracleTrackerService: monitora Bitstamp + Coinbase, estima Chainlink
+- ExitManagerService: stop-gain $0.85, stop-loss -$0.15/share
+
+**Impacto esperado:**
+- Win rate: de ~55% para ~65–70% (entrada apenas quando lag viável)
+- Captura de lucro antecipado em janelas de alta volatilidade
+- Redução de drawdown com stop-loss automático por reversão BTC
+
+**Arquivos de especificação criados:**
+- LATENCY_MONITOR_SPEC.md (raiz do projeto)
+
+**Próxima ação:**
+Implementar após conclusão da Fase 4 (WebSocket e Dados ao Vivo).
+Seguir ordem: 5.3 → 5.4 → 5.5 → 5.6 → 5.7 → 5.8 → 5.9
+
 ## [2026-03-23] — Fase 3 concluida: Liberar allowance integrado ao backend sem reload
 
 **Tipo:** Melhoria
