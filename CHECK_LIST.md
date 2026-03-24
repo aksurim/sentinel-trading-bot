@@ -98,9 +98,9 @@
 
 ### 2.4 — Repositório GitHub + Versionamento
 - [x] Definir nome do repositório GitHub (sugestões):
-  - [x] `sentinel-trading-bot` (recomendado)
-  - [ ] `sentinel-polymarket-bot`
-  - [ ] `sentinel-btc5m-trader`
+  - [x] `sentinel-trading-bot` (recomendado) ← SELECIONADO
+  - [x] `sentinel-polymarket-bot` ← DESCARTADO
+  - [x] `sentinel-btc5m-trader` ← DESCARTADO
 - [x] Definir descrição curta (<= 135 caracteres):
   - [x] `Bot de trading para Polymarket focado em BTC 5min, com gestao de risco, multi-conta e dashboard em tempo real.`
 - [x] Criar repositório no GitHub com nome + descrição escolhidos
@@ -290,8 +290,15 @@
   ✅ CONFIRMADO: ExecutorService logga "[DRY_RUN] would execute..." sem chamar ClobService
   Verificação manual: DRY_RUN=true, sinais no LogTerminal, sem Trade/Position criados no banco
 - [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
-  ⏸️ PAUSADO: validar somente APÓS implementar 5.12 (ExecutorService) e 5.13 (DRY_RUN Mode)
-  Ordem definida: 5.6 → 5.7 → 5.8 → 5.10 → 5.11 → 5.12 → 5.13 → voltar para 5.2
+  ✅ PRONTO PARA VALIDAÇÃO: Todas as dependências implementadas (5.12 + 5.13)
+  - ✅ 5.12 ExecutorService completo
+  - ✅ 5.13 DRY_RUN Mode completo
+  - ✅ 5.6 ExitManagerService + RiskService integrado
+  - ✅ 5.11 RiskService com 7 validações
+
+  📋 Roteiro: ROTEIRO_VALIDACAO_5.2.15.md na raiz do projeto
+  Quando: Pronto para validação manual pelo operador
+  Risco: até $1 USDC (valor mínimo de operação)
 
 ### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
 - [x] Criar `src/strategies/btc5min/latency-monitor.service.ts`
