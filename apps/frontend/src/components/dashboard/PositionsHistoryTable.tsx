@@ -19,7 +19,7 @@
 
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { usePositionStore } from '@/store/positionStore';
 import { ChevronUp, ChevronDown, AlertCircle } from 'lucide-react';
 
@@ -36,6 +36,7 @@ interface FilterState {
 
 export const PositionsHistoryTable: React.FC = () => {
   const { closedPositions } = usePositionStore();
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sortColumn, setSortColumn] = useState<SortColumn>('date');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [filters, setFilters] = useState<FilterState>({
@@ -44,9 +45,16 @@ export const PositionsHistoryTable: React.FC = () => {
     strategy: 'all',
   });
 
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 60000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   // Calcular data limite para filtro de período
-  const getPeriodLimit = (period: PeriodFilter): number => {
-    const now = Date.now();
+  const getPeriodLimit = (period: PeriodFilter, now: number): number => {
     switch (period) {
       case 'today':
         return now - 24 * 60 * 60 * 1000;
@@ -61,7 +69,7 @@ export const PositionsHistoryTable: React.FC = () => {
 
   // Filtrar posições
   const filteredPositions = useMemo(() => {
-    const periodLimit = getPeriodLimit(filters.period);
+    const periodLimit = getPeriodLimit(filters.period, nowMs);
 
     return closedPositions.filter((pos) => {
       const passesDate = !periodLimit || (pos.lastUpdate || 0) >= periodLimit;
@@ -70,15 +78,15 @@ export const PositionsHistoryTable: React.FC = () => {
 
       return passesDate && passesSide;
     });
-  }, [closedPositions, filters]);
+  }, [closedPositions, filters, nowMs]);
 
   // Ordenar posições
   const sortedPositions = useMemo(() => {
     const sorted = [...filteredPositions];
 
     sorted.sort((a, b) => {
-      let aValue: any;
-      let bValue: any;
+      let aValue: number | string;
+      let bValue: number | string;
 
       switch (sortColumn) {
         case 'date':
@@ -106,10 +114,14 @@ export const PositionsHistoryTable: React.FC = () => {
       }
 
       if (typeof aValue === 'string') {
-        return sortDirection === 'asc' ? aValue.localeCompare(bValue) : bValue.localeCompare(aValue);
+        const left = aValue;
+        const right = String(bValue);
+        return sortDirection === 'asc' ? left.localeCompare(right) : right.localeCompare(left);
       }
 
-      return sortDirection === 'asc' ? aValue - bValue : bValue - aValue;
+      const left = Number(aValue);
+      const right = Number(bValue);
+      return sortDirection === 'asc' ? left - right : right - left;
     });
 
     return sorted;
@@ -138,11 +150,8 @@ export const PositionsHistoryTable: React.FC = () => {
     }
   };
 
-  // Componente SortHeader
-  const SortHeader: React.FC<{
-    column: SortColumn;
-    label: string;
-  }> = ({ column, label }) => (
+  // Render helper para header ordenavel
+  const renderSortHeader = (column: SortColumn, label: string) => (
     <button
       onClick={() => handleSort(column)}
       className="flex items-center gap-1 hover:text-slate-100 transition-colors"
@@ -202,22 +211,22 @@ export const PositionsHistoryTable: React.FC = () => {
             <thead>
               <tr className="border-b border-slate-700 bg-slate-900">
                 <th className="px-4 py-2 text-left text-slate-300">
-                  <SortHeader column="market" label="Mercado" />
+                  {renderSortHeader('market', 'Mercado')}
                 </th>
                 <th className="px-4 py-2 text-center text-slate-300">Lado</th>
                 <th className="px-4 py-2 text-right text-slate-300">
-                  <SortHeader column="entry" label="Entrada" />
+                  {renderSortHeader('entry', 'Entrada')}
                 </th>
                 <th className="px-4 py-2 text-right text-slate-300">
-                  <SortHeader column="exit" label="Saída" />
+                  {renderSortHeader('exit', 'Saída')}
                 </th>
                 <th className="px-4 py-2 text-right text-slate-300">Tamanho</th>
                 <th className="px-4 py-2 text-right text-slate-300">
-                  <SortHeader column="pnl" label="PnL" />
+                  {renderSortHeader('pnl', 'PnL')}
                 </th>
                 <th className="px-4 py-2 text-center text-slate-300">Tipo Saída</th>
                 <th className="px-4 py-2 text-left text-slate-300">
-                  <SortHeader column="date" label="Data" />
+                  {renderSortHeader('date', 'Data')}
                 </th>
               </tr>
             </thead>

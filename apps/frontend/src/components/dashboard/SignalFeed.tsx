@@ -8,7 +8,7 @@
 
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSignalStore } from '@/store/signalStore';
 import { useDataFreshness } from '@/hooks/useDataFreshness';
 import { FreshnessIndicator } from '@/components/ui/FreshnessIndicator';
@@ -17,10 +17,19 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 export const SignalFeed: React.FC = () => {
   const { recentSignals } = useSignalStore();
   const freshness = useDataFreshness('signal:new', 60000);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, []);
 
   // Função para calcular tempo relativo
   const getTimeAgo = (timestamp: number): string => {
-    const seconds = Math.floor((Date.now() - timestamp) / 1000);
+    const seconds = Math.floor((nowMs - timestamp) / 1000);
     if (seconds < 60) return `há ${seconds}s`;
     const minutes = Math.floor(seconds / 60);
     if (minutes < 60) return `há ${minutes}m`;

@@ -22,10 +22,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { usePositionStore } from '@/store/positionStore';
+import { OpenPosition, usePositionStore } from '@/store/positionStore';
 import { useDataFreshness } from '@/hooks/useDataFreshness';
 import { FreshnessIndicator } from '@/components/ui/FreshnessIndicator';
-import { Eye, TrendingUp, TrendingDown } from 'lucide-react';
+import { Eye } from 'lucide-react';
 
 export const ActivePositions: React.FC = () => {
   const { getOpenPositions } = usePositionStore();
@@ -62,8 +62,8 @@ export const ActivePositions: React.FC = () => {
   };
 
   // Calcular barra de progresso
-  const getProgressPercentage = (pos: any): number => {
-    const totalDuration = pos.resolutionTime - (Date.now() - (Date.now() - pos.lastUpdate));
+  const getProgressPercentage = (pos: OpenPosition): number => {
+    const totalDuration = Math.max(1, pos.resolutionTime - pos.lastUpdate);
     const remaining = countdowns[pos.id] || 0;
     return Math.max(0, Math.min(100, (remaining / totalDuration) * 100));
   };
