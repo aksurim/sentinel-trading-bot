@@ -1,10 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PolymarketModule } from '../polymarket/polymarket.module';
 import { DatabaseModule } from '../database/database.module';
 import { AccountsModule } from '../accounts/accounts.module';
-import { StrategiesModule } from '../strategies/strategies.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
+import { StrategiesModule } from '../strategies/strategies.module';
 import { HeartbeatService } from './heartbeat.service';
 import { RiskService } from './risk.service';
 import { ExecutorService } from './executor.service';
@@ -15,8 +15,8 @@ import { ExecutorService } from './executor.service';
     PolymarketModule,
     DatabaseModule,
     AccountsModule,
-    StrategiesModule,
-    DashboardModule,
+    forwardRef(() => DashboardModule),
+    forwardRef(() => StrategiesModule),
   ],
   providers: [HeartbeatService, RiskService, ExecutorService],
   exports: [HeartbeatService, RiskService, ExecutorService],

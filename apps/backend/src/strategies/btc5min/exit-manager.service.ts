@@ -4,7 +4,6 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { ExitConfigService } from './exit-config.service';
 import { RedisService } from '../../redis/redis.service';
-import { DashboardGateway } from '../../dashboard/dashboard.gateway';
 import { ClobService } from '../../polymarket/clob.service';
 import { RiskService } from '../../executor/risk.service';
 import { PolymarketWsService } from '../../polymarket/websocket.service';
@@ -52,7 +51,6 @@ export class ExitManagerService {
     private readonly prisma: PrismaService,
     private readonly exitConfigService: ExitConfigService,
     private readonly redis: RedisService,
-    private readonly dashboard: DashboardGateway,
     private readonly clobService: ClobService,
     private readonly riskService: RiskService,
     private readonly configService: ConfigService,
@@ -175,15 +173,18 @@ export class ExitManagerService {
           )} pnl=${pnl.toFixed(2)}`,
         );
 
-        this.dashboard.emitPositionEarlyExit({
-          accountId: position.accountId,
-          positionId: position.id,
-          exitReason,
-          entryPrice: Number(position.entryPrice),
-          exitPrice,
-          pnl,
-          updatedAt: Date.now(),
-        });
+        await this.redis.publish(
+          'position:early_exit',
+          JSON.stringify({
+            accountId: position.accountId,
+            positionId: position.id,
+            exitReason,
+            entryPrice: Number(position.entryPrice),
+            exitPrice,
+            pnl,
+            updatedAt: Date.now(),
+          })
+        );
 
         return;
       }
@@ -232,15 +233,18 @@ export class ExitManagerService {
         timestamp: Date.now(),
       };
 
-      this.dashboard.emitPositionEarlyExit({
-        accountId: position.accountId,
-        positionId: exitSignal.positionId,
-        exitReason: exitSignal.exitReason,
-        entryPrice: exitSignal.entryPrice,
-        exitPrice: exitSignal.exitPrice,
-        pnl: exitSignal.pnl,
-        updatedAt: exitSignal.timestamp,
-      });
+      await this.redis.publish(
+        'position:early_exit',
+        JSON.stringify({
+          accountId: position.accountId,
+          positionId: exitSignal.positionId,
+          exitReason: exitSignal.exitReason,
+          entryPrice: exitSignal.entryPrice,
+          exitPrice: exitSignal.exitPrice,
+          pnl: exitSignal.pnl,
+          updatedAt: exitSignal.timestamp,
+        })
+      );
 
       // 6. Log
       this.logger.log(

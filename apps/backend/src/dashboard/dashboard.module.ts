@@ -1,17 +1,17 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { DatabaseModule } from '../database/database.module';
-import { ExecutorModule } from '../executor/executor.module';
 import { PolymarketModule } from '../polymarket/polymarket.module';
+import { ExecutorModule } from '../executor/executor.module';
 import { DashboardGateway } from './dashboard.gateway';
 
 @Module({
   imports: [
     ConfigModule,
     DatabaseModule,
-    ExecutorModule,
     PolymarketModule,
+    forwardRef(() => ExecutorModule),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({

@@ -3,6 +3,152 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-24] — Fluxo Unico Seguro: dev:all:safe (Backend + Frontend)
+
+**Tipo:** Melhoria Operacional
+
+**Objetivo:**
+Subir backend e frontend com um unico comando, evitando conflito de portas (EADDRINUSE) e padronizando a rotina diaria.
+
+**Implementacao:**
+- Script novo: `scripts/start-frontend-dev-safe.ps1`
+  - libera porta `3000`
+  - inicia `pnpm --filter frontend dev`
+- Script novo: `scripts/start-dev-all-safe.ps1`
+  - libera portas `4000` e `3000`
+  - inicia backend (`start:dev`) e frontend (`dev`) em background
+  - grava logs em `tmp/devall-backend.*.log` e `tmp/devall-frontend.*.log`
+  - modo diagnostico com `-CheckOnly`
+
+**Scripts adicionados no `package.json` raiz:**
+- `frontend:dev:safe`
+- `dev:all:safe`
+
+**Validacao executada:**
+- `pnpm frontend:dev:safe -- -CheckOnly`
+- `pnpm dev:all:safe -- -CheckOnly`
+
+---
+
+## [2026-03-24] — Start Seguro do Backend (anti EADDRINUSE)
+
+**Tipo:** Melhoria Operacional
+
+**Problema:**
+- Execucoes paralelas do backend geravam `EADDRINUSE` na porta `4000`.
+
+**Implementacao:**
+- Script criado: `scripts/start-backend-dev-safe.ps1`
+  - verifica listeners na porta alvo (padrao `4000`)
+  - encerra processo ocupando a porta
+  - valida liberacao da porta antes do `start:dev`
+  - modo nao destrutivo com `-CheckOnly`
+- Script raiz adicionado em `package.json`:
+  - `backend:dev:safe`: `powershell -ExecutionPolicy Bypass -File scripts/start-backend-dev-safe.ps1`
+
+**Correcoes durante validacao do script:**
+- Evitado uso de variavel automatica `$PID` (case-insensitive) no `foreach`.
+- Ajustada interpolacao de string com `${processId}` para evitar parser error.
+- Ajustada descoberta de raiz via `$PSScriptRoot` (evita `MyInvocation` nulo).
+
+**Validacao executada:**
+- `powershell -ExecutionPolicy Bypass -File scripts/start-backend-dev-safe.ps1 -CheckOnly`.
+- `pnpm backend:dev:safe -- -CheckOnly`.
+
+---
+
+## [2026-03-24] — Script Automatico de Verificacao de Ciclos de Modulos (CI/Local)
+
+**Tipo:** Hardening Preventivo
+
+**Objetivo:**
+Prevenir regressao de DI/NestJS em PRs, detectando automaticamente novos ciclos entre modulos.
+
+**Implementacao:**
+- Arquivo criado: `apps/backend/scripts/check-module-cycles.js`
+- Escopo: varre `apps/backend/src/**/*.module.ts`
+- Monta grafo de `@Module.imports`
+- Detecta componentes ciclicos (SCC/Tarjan)
+- Falha com exit code `1` quando encontrar ciclo **nao aprovado**
+
+**Allowlist inicial de ciclos conhecidos (controlados):**
+- `AccountsModule <-> PolymarketModule`
+- `DashboardModule <-> ExecutorModule <-> StrategiesModule`
+
+**Integracao em scripts:**
+- `apps/backend/package.json`
+  - `check:module-cycles`: `node scripts/check-module-cycles.js`
+- `package.json` (raiz)
+  - `check:module-cycles`: `pnpm --filter backend check:module-cycles`
+
+**Uso recomendado em pipeline:**
+- Executar `pnpm check:module-cycles` antes de `build`.
+
+---
+
+## [2026-03-24] — Auditoria Preventiva de Ciclos (Executor, Strategies, Dashboard)
+
+**Tipo:** Hardening Arquitetural (DI NestJS)
+
+**Objetivo:**
+Executar varredura completa de modulos para prevenir novos erros de bootstrap por dependencia circular.
+
+**Escopo auditado:**
+- `apps/backend/src/executor/executor.module.ts`
+- `apps/backend/src/strategies/strategies.module.ts`
+- `apps/backend/src/dashboard/dashboard.module.ts`
+- `apps/backend/src/polymarket/polymarket.module.ts`
+- `apps/backend/src/accounts/accounts.module.ts`
+
+**Resultado da auditoria:**
+- Ciclo `AccountsModule <-> PolymarketModule`: **tratado** com `forwardRef` bilateral.
+- Ciclo `ExecutorModule <-> DashboardModule`: **tratado** com `forwardRef` bilateral.
+- Ciclo `ExecutorModule <-> StrategiesModule`: **tratado** com `forwardRef` bilateral.
+- Sem novo ciclo de provider exigindo `@Inject(forwardRef(() => ...))` nesta varredura.
+
+**Validacao executada:**
+- Build backend: `pnpm --filter backend build`.
+- Bootstrap runtime: backend iniciou com sucesso (`Nest application successfully started`) durante auditoria controlada.
+
+**Decisao tecnica:**
+- Manter arquitetura atual com correcoes minimas em DI.
+- Evitar remocoes agressivas de imports de modulos sem mapa completo de dependencias.
+
+---
+
+## [2026-03-24] — Correcao de Dependencia Circular (AccountsModule <-> PolymarketModule)
+
+**Tipo:** Correcao Arquitetural de Modulos
+
+**Erro observado (bootstrap NestJS):**
+```
+Nest cannot create the PolymarketModule instance.
+The module at index [3] of the PolymarketModule "imports" array is undefined.
+Scope [AppModule -> AccountsModule]
+```
+
+**Causa raiz:**
+- Ciclo direto entre modulos: `AccountsModule` importava `PolymarketModule` e `PolymarketModule` importava `AccountsModule`.
+- Em tentativa anterior de estabilizacao rapida, ajustes agressivos de imports mascararam o acoplamento e facilitaram regressao de DI.
+
+**Correcao aplicada:**
+- `apps/backend/src/accounts/accounts.module.ts`
+  - uso de `forwardRef(() => PolymarketModule)` em `imports`.
+- `apps/backend/src/polymarket/polymarket.module.ts`
+  - uso de `forwardRef(() => AccountsModule)` em `imports`.
+
+**Orientacao para nao repetir:**
+1. Nunca remover imports de modulo sem mapear cadeia completa de DI.
+2. Ao detectar ciclo de modulo, preferir `forwardRef` bilateral como correcao minima e segura.
+3. So aplicar `@Inject(forwardRef(() => ...))` em providers se o ciclo for no construtor (nao antecipar sem necessidade).
+4. Validar sempre com `pnpm --filter backend build` e depois `start:dev`.
+
+**Status:**
+- Build do backend validado apos a correcao.
+- Registro preventivo adicionado em `README.md` (Support & Debugging).
+
+---
+
 ## [2026-03-24] — Decisão Operacional: Validação 5.2.15 APÓS Fase 6
 
 **Tipo:** Decisão Estratégica

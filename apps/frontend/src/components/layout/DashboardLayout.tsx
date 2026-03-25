@@ -1,3 +1,5 @@
+'use client';
+
 /**
  * DashboardLayout.tsx
  * Container raiz da dashboard — gerencia sidebar colapsável, topbar fixa e content área

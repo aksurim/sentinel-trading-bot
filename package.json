@@ -4,7 +4,11 @@
   "description": "",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "check:module-cycles": "pnpm --filter backend check:module-cycles",
+    "backend:dev:safe": "powershell -ExecutionPolicy Bypass -File scripts/start-backend-dev-safe.ps1",
+    "frontend:dev:safe": "powershell -ExecutionPolicy Bypass -File scripts/start-frontend-dev-safe.ps1",
+    "dev:all:safe": "powershell -ExecutionPolicy Bypass -File scripts/start-dev-all-safe.ps1"
   },
   "dependencies": {},
   "devDependencies": {

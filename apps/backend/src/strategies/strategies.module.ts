@@ -1,10 +1,9 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PolymarketModule } from '../polymarket/polymarket.module';
 import { RedisModule } from '../redis/redis.module';
 import { DatabaseModule } from '../database/database.module';
 import { ExecutorModule } from '../executor/executor.module';
-import { DashboardModule } from '../dashboard/dashboard.module';
 import { Btc5minAnalyzer } from './btc5min/btc5min.analyzer';
 import { LatencyMonitorService } from './btc5min/latency-monitor.service';
 import { OracleTrackerService } from './btc5min/oracle-tracker.service';
@@ -20,8 +19,7 @@ import { SignalBusService } from './signal-bus.service';
     PolymarketModule,
     RedisModule,
     DatabaseModule,
-    ExecutorModule,
-    DashboardModule,
+    forwardRef(() => ExecutorModule),
   ],
   providers: [
     SignalBusService,

@@ -392,6 +392,23 @@ npx prisma studio
 # Scripts de verificação (Fase 5+)
 pnpm --filter backend exec ts-node scripts/verify-latency-monitor.ts
 pnpm --filter backend exec ts-node scripts/verify-oracle-tracker.ts
+
+# Verificacao automatica de ciclos de modulos NestJS
+pnpm check:module-cycles
+
+# Iniciar backend de forma segura (libera porta 4000 antes)
+pnpm backend:dev:safe
+
+# Iniciar frontend de forma segura (libera porta 3000 antes)
+pnpm frontend:dev:safe
+
+# Subir backend + frontend no fluxo unico (logs em tmp/devall-*.log)
+pnpm dev:all:safe
+
+# Diagnostico sem alterar nada
+pnpm backend:dev:safe -- -CheckOnly
+pnpm frontend:dev:safe -- -CheckOnly
+pnpm dev:all:safe -- -CheckOnly
 ```
 
 ### Erro Comum: DashboardLayout
@@ -400,6 +417,31 @@ TypeError: useState only works in Client Components
 ```
 **Solução:** Adicionar `"use client"` no topo de `DashboardLayout.tsx`
 **Detalhes:** Consulte [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md)
+
+### Erro Comum: PolymarketModule imports index [3] undefined
+```
+Nest cannot create the PolymarketModule instance.
+The module at index [3] of the PolymarketModule "imports" array is undefined.
+Scope [AppModule -> AccountsModule]
+```
+**Causa:** Dependencia circular de modulo entre `AccountsModule` e `PolymarketModule`.
+
+**Solução segura (minima):**
+- Em `apps/backend/src/accounts/accounts.module.ts`, usar `forwardRef(() => PolymarketModule)`.
+- Em `apps/backend/src/polymarket/polymarket.module.ts`, usar `forwardRef(() => AccountsModule)`.
+
+**Orientação preventiva:**
+- Nao remover imports de modulo de forma agressiva para "fazer subir"; mapear primeiro a cadeia de DI.
+- Se o ciclo for de modulo, corrigir com `forwardRef` bilateral.
+- Se o ciclo for de provider/construtor, usar `@Inject(forwardRef(() => ...))` somente no ponto necessario.
+- Sempre validar com build e bootstrap apos ajuste.
+
+### Checklist: DI NestJS antes de mexer em modulos
+- [ ] Mapear `imports/providers/exports` dos modulos envolvidos antes de qualquer alteracao.
+- [ ] Confirmar se o erro e de ciclo de **modulo** ou de **provider/construtor**.
+- [ ] Aplicar correcao minima: `forwardRef` em modulo ciclico e `@Inject(forwardRef(...))` apenas se necessario.
+- [ ] Evitar remover dependencias para "subir rapido" sem rastrear impacto em DI.
+- [ ] Validar em sequencia: `pnpm --filter backend build` e depois `pnpm --filter backend start:dev`.
 
 ### Erro Comum: Redis "Connection is closed"
 **Verificar:** Docker Redis está rodando?
