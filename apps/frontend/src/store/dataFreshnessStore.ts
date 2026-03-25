@@ -34,6 +34,7 @@ const DEFAULT_TTLS: Record<string, number> = {
   'oracle:estimated_price': 30000,
   'position:update': 3000,
   'signal:new': 60000,
+  'signal:stream': 15000,
   'bot:logs': 10000,
 };
 

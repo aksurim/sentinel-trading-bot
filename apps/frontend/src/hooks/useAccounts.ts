@@ -23,7 +23,15 @@ export function useAccounts() {
     queryKey: ['accounts'],
     queryFn: async (): Promise<Account[]> => {
       const { data } = await axios.get('/accounts');
-      return data.data || [];
+      if (Array.isArray(data)) {
+        return data;
+      }
+
+      if (data && typeof data === 'object' && Array.isArray((data as { data?: unknown }).data)) {
+        return (data as { data: Account[] }).data;
+      }
+
+      return [];
     },
     staleTime: 1000 * 60 * 2, // 2 minutos
   });

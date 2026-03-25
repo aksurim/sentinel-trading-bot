@@ -11,6 +11,7 @@ import Redis from 'ioredis';
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private readonly client: Redis;
+  private readonly subscriberClient: Redis;
 
   constructor(private readonly configService: ConfigService) {
     const redisUrl = this.configService.get<string>('redis.url');
@@ -24,14 +25,29 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       maxRetriesPerRequest: 1,
       enableReadyCheck: true,
     });
+
+    this.subscriberClient = new Redis(redisUrl, {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableReadyCheck: true,
+    });
   }
 
   async onModuleInit(): Promise<void> {
-    await this.client.connect();
+    if (this.client.status === 'wait') {
+      await this.client.connect();
+    }
+
+    if (this.subscriberClient.status === 'wait') {
+      await this.subscriberClient.connect();
+    }
+
     this.logger.log('Conexao com Redis estabelecida.');
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.subscriberClient.removeAllListeners('message');
+    await this.subscriberClient.quit();
     await this.client.quit();
     this.logger.log('Conexao com Redis encerrada.');
   }
@@ -55,6 +71,22 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   async publish(channel: string, message: string): Promise<void> {
     await this.client.publish(channel, message);
+  }
+
+  async subscribe(
+    channel: string,
+    handler: (message: string, channel: string) => void,
+  ): Promise<void> {
+    await this.subscriberClient.subscribe(channel);
+    this.subscriberClient.on('message', (incomingChannel: string, incomingMessage: string) => {
+      if (incomingChannel === channel) {
+        handler(incomingMessage, incomingChannel);
+      }
+    });
+  }
+
+  async unsubscribe(channel: string): Promise<void> {
+    await this.subscriberClient.unsubscribe(channel);
   }
 
   async setex(key: string, ttlSeconds: number, value: string): Promise<void> {

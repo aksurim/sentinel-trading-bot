@@ -555,23 +555,23 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 
 ### 6.5 — Performance de Frontend
 
-- [ ] Stores Zustand com seletores granulares (evitar rerender global a cada tick)
-- [ ] Frequência de atualização por canal:
-  - [ ] Posições / exit: máximo 500ms
-  - [ ] Latência / oracle: 2s
-  - [ ] Métricas agregadas: 5s
-  - [ ] Logs: imediato mas com buffer de 100ms para lotes
-- [ ] Buffer circular para séries temporais (lag, preço, logs) com limite fixo
-- [ ] Pausar animações quando aba em background (Page Visibility API)
+- [x] Stores Zustand com seletores granulares (evitar rerender global a cada tick)
+- [x] Frequência de atualização por canal:
+  - [x] Posições / exit: máximo 500ms
+  - [x] Latência / oracle: 2s
+  - [x] Métricas agregadas: 5s
+  - [x] Logs: imediato mas com buffer de 100ms para lotes
+- [x] Buffer circular para séries temporais (lag, preço, logs) com limite fixo
+- [x] Pausar animações quando aba em background (Page Visibility API)
 - [ ] **Verificar:** dashboard fluida após 30min contínuos
 - [ ] **Verificar:** memória do frontend não cresce após 30min (sem leak)
 
 ### 6.6 — Segurança de Interface
 
-- [ ] Garantir que nenhum payload contém: privateKey, apiKey, secret, passphrase
-- [ ] Frontend exibe apenas endereço truncado (0x1234...5678) — nunca completo
-- [ ] Revisar todos os endpoints REST que o frontend chama — confirmar que retornam apenas dados públicos
-- [ ] DRY_RUN=false → mostrar badge vermelho permanente "CAPITAL REAL" em toda a dashboard
+- [x] Garantir que nenhum payload contém: privateKey, apiKey, secret, passphrase
+- [x] Frontend exibe apenas endereço truncado (0x1234...5678) — nunca completo
+- [x] Revisar todos os endpoints REST que o frontend chama — confirmar que retornam apenas dados públicos
+- [x] DRY_RUN=false → mostrar badge vermelho permanente "CAPITAL REAL" em toda a dashboard
 - [ ] **Verificar:** DevTools Network não mostra dados sensíveis em nenhuma resposta
 
 ---

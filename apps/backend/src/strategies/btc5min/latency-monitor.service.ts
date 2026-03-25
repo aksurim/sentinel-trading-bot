@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClobService } from '../../polymarket/clob.service';
+import { PolyStreamService } from '../../polymarket/poly-stream.service';
+import { PolymarketWsService } from '../../polymarket/websocket.service';
 import { RedisService } from '../../redis/redis.service';
 
 interface GammaEventLike {
@@ -79,6 +81,8 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
   constructor(
     private readonly configService: ConfigService,
     private readonly clobService: ClobService,
+    private readonly polyStreamService: PolyStreamService,
+    private readonly polymarketWsService: PolymarketWsService,
     private readonly redisService: RedisService,
   ) {}
 
@@ -177,7 +181,11 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
       return;
     }
 
-    const midpoint = await this.tryGetMidpoint(market.yesTokenId, market.marketSlug);
+    let midpoint = await this.tryGetMidpoint(market.yesTokenId, market.marketSlug);
+    if (!Number.isFinite(midpoint)) {
+      midpoint = this.tryGetMidpointFromActiveWsSubscription(market.marketSlug);
+    }
+
     if (!Number.isFinite(midpoint)) {
       this.activeMarketCache = null;
       await this.safeRedisSet('lag:viable', 'false', 10);
@@ -209,7 +217,7 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     const divergencePct = Math.max(0, binanceDeltaPct - midpointDeltaPct);
 
     if (binanceDeltaPct < this.getMinDivergencePct()) {
-      const lagMs = Math.max(0, Math.round(midpointDeltaPct * 100));
+      const lagMs = this.estimateResidualLagMs(binanceDeltaPct, midpointDeltaPct);
       await this.persistLagState(lagMs, market.marketSlug, binanceDeltaPct, nowMs);
       return;
     }
@@ -299,12 +307,37 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     return Math.min(5000, Math.max(0, Math.round(scaledLag)));
   }
 
+  private estimateResidualLagMs(binanceDeltaPct: number, midpointDeltaPct: number): number {
+    const threshold = this.getMinDivergencePct();
+    const intervalMs = this.getLoopIntervalMs();
+
+    const binanceScaled = (Math.max(0, binanceDeltaPct) / threshold) * intervalMs;
+    const midpointScaled = (Math.max(0, midpointDeltaPct) / threshold) * intervalMs;
+    const residual = Math.max(0, binanceScaled - midpointScaled);
+
+    return Math.min(5000, Math.round(residual));
+  }
+
   private async getLiveBtcPrice(): Promise<number> {
     const rawValue = await this.redisService.get('btc:price:live');
     return this.parseNumber(rawValue, Number.NaN);
   }
 
   private async getActiveMarket(): Promise<ActiveLatencyMarket | null> {
+    const streamStatus = this.polyStreamService.getStatus();
+    if (
+      streamStatus.currentMarketId &&
+      streamStatus.currentMarketSlug &&
+      streamStatus.subscribedAssets.length > 0
+    ) {
+      return {
+        marketId: streamStatus.currentMarketId,
+        marketSlug: streamStatus.currentMarketSlug,
+        yesTokenId: streamStatus.subscribedAssets[0],
+        endsAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+    }
+
     const nowMs = Date.now();
     if (this.activeMarketCache && this.activeMarketCache.expiresAtMs > nowMs) {
       return this.activeMarketCache.market;
@@ -406,12 +439,14 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
   private isBtc5minText(value: string): boolean {
     const hasBitcoinKeyword = value.includes('bitcoin') || value.includes('btc');
+    const hasFiveMShortPattern = /\b5m\b/.test(value);
     const hasFiveMinuteKeyword =
       value.includes('5min') ||
       value.includes('5-min') ||
       value.includes('5 minute') ||
       value.includes('5 min') ||
-      value.includes('5 minutes');
+      value.includes('5 minutes') ||
+      hasFiveMShortPattern;
 
     return hasBitcoinKeyword && hasFiveMinuteKeyword;
   }
@@ -562,6 +597,60 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     this.logger.debug(
       `Midpoint indisponivel para mercado ${marketSlug} (token ${tokenId.slice(0, 8)}...): ${message}`,
     );
+  }
+
+  private tryGetMidpointFromActiveWsSubscription(marketSlug: string): number {
+    const status = this.polyStreamService.getStatus();
+    const assets = status.subscribedAssets;
+
+    if (assets.length === 0) {
+      return Number.NaN;
+    }
+
+    for (const assetId of assets) {
+      const priceChange = this.polymarketWsService.getPriceChangeSnapshot(assetId);
+      if (priceChange) {
+        const bestBid = this.parseNumber(priceChange.bestBid, Number.NaN);
+        const bestAsk = this.parseNumber(priceChange.bestAsk, Number.NaN);
+
+        if (Number.isFinite(bestBid) && Number.isFinite(bestAsk) && bestBid > 0 && bestAsk > 0) {
+          const midpoint = (bestBid + bestAsk) / 2;
+          if (Number.isFinite(midpoint) && midpoint > 0) {
+            return midpoint;
+          }
+        }
+
+        const tradedPrice = this.parseNumber(priceChange.price, Number.NaN);
+        if (Number.isFinite(tradedPrice) && tradedPrice > 0) {
+          return tradedPrice;
+        }
+      }
+
+      const bestBidAsk = this.polymarketWsService.getBestBidAskSnapshot(assetId);
+      if (bestBidAsk) {
+        const bestBid = this.parseNumber(bestBidAsk.bestBid, Number.NaN);
+        const bestAsk = this.parseNumber(bestBidAsk.bestAsk, Number.NaN);
+        if (Number.isFinite(bestBid) && Number.isFinite(bestAsk) && bestBid > 0 && bestAsk > 0) {
+          const midpoint = (bestBid + bestAsk) / 2;
+          if (Number.isFinite(midpoint) && midpoint > 0) {
+            return midpoint;
+          }
+        }
+      }
+
+      const lastTrade = this.polymarketWsService.getLastTradeSnapshot(assetId);
+      if (lastTrade) {
+        const lastTradePrice = this.parseNumber(lastTrade.lastTradePrice, Number.NaN);
+        if (Number.isFinite(lastTradePrice) && lastTradePrice > 0) {
+          return lastTradePrice;
+        }
+      }
+    }
+
+    this.logger.debug(
+      `Midpoint indisponivel via WS para mercado ${marketSlug}. Nenhum snapshot valido nos assets ativos.`,
+    );
+    return Number.NaN;
   }
 }
 

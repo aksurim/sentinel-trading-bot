@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Home,
+  Wallet,
   TrendingUp,
   Zap,
   Settings,
@@ -27,6 +28,7 @@ interface SidebarProps {
 
 const menuItems = [
   { name: 'Overview', href: '/dashboard', icon: Home, label: 'Overview' },
+  { name: 'Contas', href: '/dashboard/accounts', icon: Wallet, label: 'Contas' },
   { name: 'Posições', href: '/dashboard/positions', icon: TrendingUp, label: 'Posições' },
   { name: 'Sinais', href: '/dashboard/signals', icon: Zap, label: 'Sinais' },
   { name: 'Estratégias', href: '/dashboard/strategies', icon: Settings, label: 'Estratégias' },

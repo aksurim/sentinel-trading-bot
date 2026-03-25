@@ -40,6 +40,8 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
         : 'Fonte indisponível';
 
   const dotSizeClasses = size === 'sm' ? 'w-2 h-2' : 'w-3 h-3';
+  const statusLabel =
+    status === 'LIVE' ? 'LIVE' : status === 'STALE' ? 'STALE' : 'DEGRADED';
   const dotClasses = {
     LIVE: `${dotSizeClasses} bg-green-500 animate-pulse`,
     STALE: `${dotSizeClasses} bg-amber-500`,
@@ -67,11 +69,7 @@ export const FreshnessIndicator: React.FC<FreshnessIndicatorProps> = ({
           }`}
           title={label ? `${label}: ${tooltipText}` : tooltipText}
         >
-          {status === 'LIVE'
-            ? 'LIVE'
-            : status === 'STALE'
-              ? `Antigo ${ageSeconds}s`
-              : 'INDISPONÍVEL'}
+          {statusLabel}
         </span>
       )}
     </div>

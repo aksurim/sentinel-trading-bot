@@ -142,3 +142,9 @@
   }
 }
 
+.dashboard-paused *,
+.dashboard-paused *::before,
+.dashboard-paused *::after {
+  animation-play-state: paused !important;
+}
+

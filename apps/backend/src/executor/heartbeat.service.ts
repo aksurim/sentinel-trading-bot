@@ -130,8 +130,34 @@ export class HeartbeatService implements OnApplicationBootstrap, OnApplicationSh
       // Chamar postHeartbeat com heartbeat_id anterior (vazio na primeira vez)
       const response = await client.postHeartbeat(loop.heartbeatId);
 
+      const responseRecord = this.asRecord(response as unknown);
+      const errorMessageFromApi = this.readString(responseRecord?.error_msg);
+      if (errorMessageFromApi) {
+        throw new Error(`Heartbeat rejeitado pela API: ${errorMessageFromApi}`);
+      }
+
+      const nextHeartbeatId = this.readString(responseRecord?.heartbeat_id);
+      if (!nextHeartbeatId) {
+        loop.lastSentAt = Date.now();
+
+        await this.prismaService.botLog.create({
+          data: {
+            accountId,
+            level: 'WARN',
+            message: 'Heartbeat respondeu sem heartbeat_id. Verifique credenciais/API key da conta.',
+            metadata: {
+              previousHeartbeatId: loop.heartbeatId,
+              timestamp: new Date().toISOString(),
+            },
+          },
+        });
+
+        this.logger.warn(`Heartbeat sem ID para ${accountId}. Possivel credencial invalida/expirada.`);
+        return;
+      }
+
       // Atualizar heartbeat_id para próxima requisição
-      loop.heartbeatId = response.heartbeat_id || '';
+      loop.heartbeatId = nextHeartbeatId;
       loop.lastSentAt = Date.now();
       loop.consecutiveErrors = 0;
 
@@ -247,6 +273,23 @@ export class HeartbeatService implements OnApplicationBootstrap, OnApplicationSh
     }
 
     return statuses;
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> | null {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+
+    return null;
+  }
+
+  private readString(value: unknown): string | null {
+    if (typeof value !== 'string') {
+      return null;
+    }
+
+    const normalized = value.trim();
+    return normalized.length > 0 ? normalized : null;
   }
 }
 

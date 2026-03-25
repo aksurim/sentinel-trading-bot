@@ -21,15 +21,15 @@
 
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { OpenPosition, usePositionStore } from '@/store/positionStore';
 import { useDataFreshness } from '@/hooks/useDataFreshness';
 import { FreshnessIndicator } from '@/components/ui/FreshnessIndicator';
 import { Eye } from 'lucide-react';
 
 export const ActivePositions: React.FC = () => {
-  const { getOpenPositions } = usePositionStore();
-  const positions = getOpenPositions();
+  const openPositions = usePositionStore((state) => state.openPositions);
+  const positions = useMemo(() => Array.from(openPositions.values()), [openPositions]);
   const freshness = useDataFreshness('position:update', 3000);
   const [countdowns, setCountdowns] = useState<Record<string, number>>({});
 

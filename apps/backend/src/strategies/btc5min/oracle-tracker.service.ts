@@ -256,23 +256,64 @@ export class OracleTrackerService implements OnApplicationBootstrap, OnApplicati
         this.coinbasePrice.reconnectAttempts = 0;
         this.logger.log('[Coinbase] Conexão WebSocket estabelecida.');
 
-        // Subscrever ao canal de quotes BTC-USD
-        const subscribeMsg = {
-          type: 'subscribe',
-          product_ids: ['BTC-USD'],
-          channels: ['ticker'],
-        };
-        this.coinbaseWs?.send(JSON.stringify(subscribeMsg));
+        // Alguns ambientes aceitam formatos diferentes de subscrição; enviamos ambos.
+        const subscribeMessages = [
+          {
+            type: 'subscribe',
+            product_ids: ['BTC-USD'],
+            channel: 'ticker',
+          },
+          {
+            type: 'subscribe',
+            product_ids: ['BTC-USD'],
+            channels: ['ticker'],
+          },
+        ];
+
+        for (const message of subscribeMessages) {
+          this.coinbaseWs?.send(JSON.stringify(message));
+        }
       };
 
       this.coinbaseWs.onmessage = (event: MessageEvent) => {
         try {
           const data = JSON.parse(event.data as string);
-          if (data.price) {
-            const price = parseFloat(data.price);
+
+          // Formato simples: { type: 'ticker', price: '...' }
+          if (data && typeof data === 'object' && 'price' in data) {
+            const price = parseFloat(String(data.price));
             if (!isNaN(price) && price > 0) {
               this.coinbasePrice.price = price;
               this.coinbasePrice.lastUpdatedMs = Date.now();
+              return;
+            }
+          }
+
+          // Formato Advanced Trade: { events: [{ tickers: [{ price: '...' }] }] }
+          if (
+            data &&
+            typeof data === 'object' &&
+            Array.isArray((data as { events?: unknown[] }).events)
+          ) {
+            const events = (data as { events: Array<{ tickers?: Array<{ price?: string }> }> }).events;
+            for (const eventItem of events) {
+              const tickers = eventItem.tickers;
+              if (!Array.isArray(tickers)) {
+                continue;
+              }
+
+              for (const ticker of tickers) {
+                if (!ticker?.price) {
+                  continue;
+                }
+
+                const price = parseFloat(ticker.price);
+                if (!isNaN(price) && price > 0) {
+                  this.coinbasePrice.price = price;
+                  this.coinbasePrice.lastUpdatedMs = Date.now();
+                  return;
+                }
+              }
             }
           }
         } catch (error) {

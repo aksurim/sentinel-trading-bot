@@ -13,6 +13,7 @@ import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { HeartbeatService } from '../executor/heartbeat.service';
 import { BtcPriceUpdateEvent, BinanceWsService } from '../polymarket/binance-ws.service';
+import { RedisService } from '../redis/redis.service';
 
 interface DashboardJwtPayload {
   sub?: string;
@@ -82,6 +83,7 @@ const SIGNAL_EXECUTED_EVENT = 'signal:executed';
 const POSITION_UPDATE_EVENT = 'position:update';
 const POSITION_EARLY_EXIT_EVENT = 'position:early_exit';
 const BOT_LOG_EVENT = 'bot:log';
+const POSITION_EARLY_EXIT_CHANNEL = 'position:early_exit';
 
 @Injectable()
 @WebSocketGateway({
@@ -95,13 +97,18 @@ export class DashboardGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
 {
   private readonly logger = new Logger(DashboardGateway.name);
+  private static readonly BTC_PRICE_DEDUP_WINDOW_MS = 1_000;
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private logInterval: NodeJS.Timeout | null = null;
   private tradeInterval: NodeJS.Timeout | null = null;
   private positionInterval: NodeJS.Timeout | null = null;
+  private latencyInterval: NodeJS.Timeout | null = null;
   private removePriceUpdateListener: (() => void) | null = null;
+  private isSubscribedToEarlyExitChannel = false;
   private readonly seenTradeIds = new Set<string>();
   private readonly seenBotLogIds = new Set<string>();
+  private lastBtcPriceFingerprint: string | null = null;
+  private lastBtcPriceFingerprintAtMs = 0;
 
   @WebSocketServer()
   private server!: Server;
@@ -112,6 +119,7 @@ export class DashboardGateway
     private readonly prismaService: PrismaService,
     private readonly heartbeatService: HeartbeatService,
     private readonly binanceWsService: BinanceWsService,
+    private readonly redisService: RedisService,
   ) {}
 
   afterInit(): void {
@@ -120,6 +128,8 @@ export class DashboardGateway
     this.removePriceUpdateListener = this.binanceWsService.onPriceUpdate((event) => {
       this.emitBtcPrice(event);
     });
+
+    void this.subscribeToRedisChannels();
 
     this.heartbeatInterval = setInterval(() => {
       void this.broadcastHeartbeatStatus();
@@ -135,6 +145,10 @@ export class DashboardGateway
 
     this.positionInterval = setInterval(() => {
       void this.broadcastPositionUpdates();
+    }, 500);
+
+    this.latencyInterval = setInterval(() => {
+      void this.broadcastLatencyUpdate();
     }, 2000);
   }
 
@@ -142,6 +156,7 @@ export class DashboardGateway
     try {
       const token = this.extractToken(client);
       if (!token) {
+        this.logger.warn(`Conexao websocket recusada: token ausente (client=${client.id})`);
         client.disconnect(true);
         return;
       }
@@ -152,6 +167,7 @@ export class DashboardGateway
 
       const accountId = this.extractAccountId(client);
       if (!accountId) {
+        this.logger.warn(`Conexao websocket recusada: accountId ausente (client=${client.id})`);
         client.disconnect(true);
         return;
       }
@@ -162,6 +178,9 @@ export class DashboardGateway
       });
 
       if (!account || !account.isActive) {
+        this.logger.warn(
+          `Conexao websocket recusada: conta invalida ou inativa (client=${client.id}, accountId=${accountId})`,
+        );
         client.disconnect(true);
         return;
       }
@@ -195,6 +214,11 @@ export class DashboardGateway
   }
 
   onModuleDestroy(): void {
+    if (this.isSubscribedToEarlyExitChannel) {
+      void this.redisService.unsubscribe(POSITION_EARLY_EXIT_CHANNEL);
+      this.isSubscribedToEarlyExitChannel = false;
+    }
+
     if (this.removePriceUpdateListener) {
       this.removePriceUpdateListener();
       this.removePriceUpdateListener = null;
@@ -218,6 +242,11 @@ export class DashboardGateway
     if (this.positionInterval) {
       clearInterval(this.positionInterval);
       this.positionInterval = null;
+    }
+
+    if (this.latencyInterval) {
+      clearInterval(this.latencyInterval);
+      this.latencyInterval = null;
     }
   }
 
@@ -248,6 +277,9 @@ export class DashboardGateway
     estimatedOraclePrice: number;
     oracleProbabilityUpdate: number;
     lagHistory: number[];
+    binancePrice: number;
+    bitstampPrice: number;
+    coinbasePrice: number;
     timestamp: number;
   }): void {
     // Broadcast para todos os clientes conectados
@@ -264,6 +296,19 @@ export class DashboardGateway
   }
 
   private emitBtcPrice(event: BtcPriceUpdateEvent): void {
+    const fingerprint = `${event.eventTime}:${event.tradeTime}:${event.price}`;
+    const nowMs = Date.now();
+
+    if (
+      this.lastBtcPriceFingerprint === fingerprint &&
+      nowMs - this.lastBtcPriceFingerprintAtMs < DashboardGateway.BTC_PRICE_DEDUP_WINDOW_MS
+    ) {
+      return;
+    }
+
+    this.lastBtcPriceFingerprint = fingerprint;
+    this.lastBtcPriceFingerprintAtMs = nowMs;
+
     const payload = {
       price: event.price,
       eventTime: event.eventTime,
@@ -272,6 +317,156 @@ export class DashboardGateway
     };
 
     this.server.emit(BTC_PRICE_EVENT, payload);
+  }
+
+  private async subscribeToRedisChannels(): Promise<void> {
+    try {
+      await this.redisService.subscribe(POSITION_EARLY_EXIT_CHANNEL, (message) => {
+        try {
+          const payload = JSON.parse(message) as PositionEarlyExitPayload;
+          this.emitPositionEarlyExit(payload);
+        } catch (error) {
+          this.logger.warn(
+            `Falha ao processar evento ${POSITION_EARLY_EXIT_CHANNEL}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
+
+      this.isSubscribedToEarlyExitChannel = true;
+      this.logger.log(`[DashboardGateway] Subscrito no canal Redis ${POSITION_EARLY_EXIT_CHANNEL}.`);
+    } catch (error) {
+      this.logger.error(
+        `Falha ao subscrever canal ${POSITION_EARLY_EXIT_CHANNEL}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private async broadcastLatencyUpdate(): Promise<void> {
+    try {
+      const [lagCurrentRaw, lagViableRaw, lagHistoryRaw, oracleRaw, oracleProbabilityRaw, binanceRaw] =
+        await Promise.all([
+          this.redisService.get('lag:current'),
+          this.redisService.get('lag:viable'),
+          this.redisService.get('lag:history'),
+          this.redisService.get('oracle:estimated_price'),
+          this.redisService.get('oracle:update_probability'),
+          this.redisService.get('btc:price:live'),
+        ]);
+
+      const lagCurrentMs = this.parseNumberLike(lagCurrentRaw, 0);
+      const lagViable = lagViableRaw === 'true';
+      const lagHistory = this.parseLagHistory(lagHistoryRaw);
+
+      const oracleData = this.parseJsonObject(oracleRaw);
+      const oracleProbabilityData = this.parseJsonObject(oracleProbabilityRaw);
+      const sourceMap = this.asRecord(oracleData?.sources);
+
+      const estimatedOraclePrice = this.parseNumberLike(oracleData?.price, 0);
+      const oracleProbabilityUpdate = this.parseNumberLike(oracleProbabilityData?.probability, 0);
+
+      const sourceBinance = this.parseNumberLike(sourceMap?.binance, 0);
+      const sourceBitstamp = this.parseNumberLike(sourceMap?.bitstamp, 0);
+      const sourceCoinbase = this.parseNumberLike(sourceMap?.coinbase, 0);
+      const liveBinance = this.parseNumberLike(binanceRaw, 0);
+
+      const binancePrice = sourceBinance > 0 ? sourceBinance : liveBinance;
+
+      this.emitLatencyUpdate({
+        lagCurrentMs,
+        lagViable,
+        executionBudgetMs: Math.max(0, lagCurrentMs - 800),
+        estimatedOraclePrice,
+        oracleProbabilityUpdate,
+        lagHistory,
+        binancePrice,
+        bitstampPrice: sourceBitstamp,
+        coinbasePrice: sourceCoinbase,
+        timestamp: Date.now(),
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Falha ao emitir latency:update: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private parseJsonObject(value: string | null): Record<string, unknown> | null {
+    if (!value) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+
+    return null;
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> | null {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+
+    return null;
+  }
+
+  private parseNumberLike(value: unknown, fallback: number): number {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+
+    if (typeof value === 'string' && value.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(value) as unknown;
+        if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+          return parsed;
+        }
+      } catch {
+        // segue para parse numerico direto
+      }
+
+      const numeric = Number(value);
+      if (Number.isFinite(numeric)) {
+        return numeric;
+      }
+    }
+
+    return fallback;
+  }
+
+  private parseLagHistory(value: string | null): number[] {
+    if (!value) {
+      return [];
+    }
+
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+
+      return parsed
+        .map((entry) => {
+          if (typeof entry === 'number') {
+            return entry;
+          }
+
+          if (entry && typeof entry === 'object' && 'lagMs' in entry) {
+            return this.parseNumberLike((entry as { lagMs?: unknown }).lagMs, Number.NaN);
+          }
+
+          return Number.NaN;
+        })
+        .filter((entry) => Number.isFinite(entry))
+        .slice(-20);
+    } catch {
+      return [];
+    }
   }
 
   private async broadcastNewBotLogs(): Promise<void> {

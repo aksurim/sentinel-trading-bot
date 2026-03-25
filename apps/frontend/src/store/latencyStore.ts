@@ -21,6 +21,7 @@ import { create } from 'zustand';
 
 interface LatencyStore {
   lagCurrentMs: number;
+  lagViable: boolean;
   lagHistoryMs: number[];
   marginMs: number;
   binancePrice: number;
@@ -41,10 +42,10 @@ interface LatencyStore {
 }
 
 const MAX_LAG_HISTORY = 20;
-const VIABLE_THRESHOLD_MS = 1000; // 1 segundo
 
 export const useLatencyStore = create<LatencyStore>((set, get) => ({
   lagCurrentMs: 0,
+  lagViable: false,
   lagHistoryMs: [],
   marginMs: 0,
   binancePrice: 0,
@@ -84,8 +85,12 @@ export const useLatencyStore = create<LatencyStore>((set, get) => ({
   },
 
   getStatus: () => {
-    const currentLag = get().lagCurrentMs;
-    return currentLag < VIABLE_THRESHOLD_MS ? 'VIÁVEL' : 'AGUARDANDO';
+    const state = get();
+    if (state.lastUpdate <= 0) {
+      return 'AGUARDANDO';
+    }
+
+    return state.lagViable ? 'VIÁVEL' : 'AGUARDANDO';
   },
 
   getLagHistoryForChart: () => {

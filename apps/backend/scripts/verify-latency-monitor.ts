@@ -1,5 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { ClobService } from '../src/polymarket/clob.service';
+import { PolyStreamService } from '../src/polymarket/poly-stream.service';
+import { PolymarketWsService } from '../src/polymarket/websocket.service';
 import { RedisService } from '../src/redis/redis.service';
 import { LatencyMonitorService } from '../src/strategies/btc5min/latency-monitor.service';
 
@@ -59,6 +61,26 @@ class MockClobService {
   }
 }
 
+class MockPolyStreamService {
+  getStatus(): { subscribedAssets: string[] } {
+	return { subscribedAssets: [] };
+  }
+}
+
+class MockPolymarketWsService {
+  getPriceChangeSnapshot(_assetId: string): null {
+	return null;
+  }
+
+  getBestBidAskSnapshot(_assetId: string): null {
+	return null;
+  }
+
+  getLastTradeSnapshot(_assetId: string): null {
+	return null;
+  }
+}
+
 function createMockResponse(payload: unknown): MockResponseShape {
   return {
 	ok: true,
@@ -101,10 +123,14 @@ async function main(): Promise<void> {
 	const configService = new MockConfigService() as unknown as ConfigService;
 	const redisService = new MockRedisService();
 	const clobService = new MockClobService();
+	const polyStreamService = new MockPolyStreamService();
+	const polymarketWsService = new MockPolymarketWsService();
 
 	const monitor = new LatencyMonitorService(
 	  configService,
 	  clobService as unknown as ClobService,
+	  polyStreamService as unknown as PolyStreamService,
+	  polymarketWsService as unknown as PolymarketWsService,
 	  redisService as unknown as RedisService,
 	);
 

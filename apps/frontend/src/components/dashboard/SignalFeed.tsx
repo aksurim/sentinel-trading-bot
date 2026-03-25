@@ -16,7 +16,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 
 export const SignalFeed: React.FC = () => {
   const { recentSignals } = useSignalStore();
-  const freshness = useDataFreshness('signal:new', 60000);
+  const freshness = useDataFreshness('signal:stream', 15000);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {

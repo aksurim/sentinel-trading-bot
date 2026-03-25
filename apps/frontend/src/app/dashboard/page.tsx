@@ -60,10 +60,10 @@ export default function DashboardPage() {
       <div className="grid grid-cols-12 gap-4 flex-1 min-h-0">
         {/* COLUNA 1 (40%): BtcPriceChart + LatencyPanel */}
         <div className="col-span-12 lg:col-span-5 flex flex-col gap-4 min-h-0">
-          <div className="flex-1 min-h-0">
+          <div className="flex-[0.85] min-h-[240px] lg:min-h-[260px] xl:min-h-[280px] 2xl:min-h-[300px]">
             <BtcPriceChart />
           </div>
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-[1.15] min-h-[360px] lg:min-h-[400px] xl:min-h-[440px] 2xl:min-h-[480px]">
             <LatencyPanel />
           </div>
         </div>

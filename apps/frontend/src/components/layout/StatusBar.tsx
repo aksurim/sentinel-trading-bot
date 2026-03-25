@@ -6,8 +6,11 @@
 
 'use client';
 
-import React from 'react';
-import { TrendingUp, TrendingDown, Activity, Award, Target } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { TrendingUp, Activity, Award, Target } from 'lucide-react';
+import { useBotStore } from '@/store/botStore';
+import { usePositionStore } from '@/store/positionStore';
+import { useSignalStore } from '@/store/signalStore';
 
 interface MetricProps {
   label: string;
@@ -52,37 +55,95 @@ const MetricCard: React.FC<MetricProps> = ({ label, value, icon, trend, isFresh 
 };
 
 export const StatusBar: React.FC = () => {
-  // TODO: integrar com botStore (Zustand) para dados reais
-  const metrics = [
+  const botStatus = useBotStore((state) => state.botStatus);
+  const [metrics, setMetrics] = useState(() => [
     {
       label: 'PnL Hoje',
-      value: '+$245,50',
-      trend: 12.5,
+      value: '$0,00',
+      trend: 0,
       icon: <TrendingUp size={18} className="text-green-400" />,
-      isFresh: true,
+      isFresh: false,
     },
     {
       label: 'Trades Hoje',
-      value: '8',
+      value: '0',
       trend: 0,
       icon: <Activity size={18} className="text-cyan-400" />,
-      isFresh: true,
+      isFresh: false,
     },
     {
       label: 'Win Rate',
-      value: '75%',
-      trend: 5,
+      value: '0%',
+      trend: 0,
       icon: <Award size={18} className="text-amber-400" />,
-      isFresh: true,
+      isFresh: false,
     },
     {
       label: 'Posições Abertas',
-      value: '3',
+      value: '0',
       trend: undefined,
       icon: <Target size={18} className="text-red-400" />,
-      isFresh: true,
+      isFresh: false,
     },
-  ];
+  ]);
+
+  useEffect(() => {
+    const refreshAggregates = () => {
+      const positionState = usePositionStore.getState();
+      const signalState = useSignalStore.getState();
+
+      const openPositions = Array.from(positionState.openPositions.values());
+      const closedPositions = positionState.closedPositions;
+      const openPnl = openPositions.reduce((sum, pos) => sum + pos.currentPnL, 0);
+      const closedPnl = closedPositions.reduce((sum, pos) => sum + pos.currentPnL, 0);
+      const totalPnl = openPnl + closedPnl;
+
+      const executedSignals = signalState.recentSignals.filter(
+        (signal) => signal.type === 'signal:executed',
+      ).length;
+
+      const winners = closedPositions.filter((pos) => pos.currentPnL > 0).length;
+      const winRate = closedPositions.length > 0 ? (winners / closedPositions.length) * 100 : 0;
+
+      const isFresh = botStatus === 'CONNECTED';
+
+      setMetrics([
+        {
+          label: 'PnL Hoje',
+          value: `${totalPnl >= 0 ? '+' : ''}$${totalPnl.toFixed(2)}`,
+          trend: Number((totalPnl / 100).toFixed(2)),
+          icon: <TrendingUp size={18} className="text-green-400" />,
+          isFresh,
+        },
+        {
+          label: 'Trades Hoje',
+          value: String(executedSignals),
+          trend: 0,
+          icon: <Activity size={18} className="text-cyan-400" />,
+          isFresh,
+        },
+        {
+          label: 'Win Rate',
+          value: `${winRate.toFixed(0)}%`,
+          trend: Number((winRate / 10).toFixed(2)),
+          icon: <Award size={18} className="text-amber-400" />,
+          isFresh,
+        },
+        {
+          label: 'Posições Abertas',
+          value: String(openPositions.length),
+          trend: undefined,
+          icon: <Target size={18} className="text-red-400" />,
+          isFresh,
+        },
+      ]);
+    };
+
+    refreshAggregates();
+    const interval = setInterval(refreshAggregates, 5000);
+
+    return () => clearInterval(interval);
+  }, [botStatus]);
 
   return (
     <div className="h-auto bg-slate-950 border-b border-slate-700 px-4 py-3">

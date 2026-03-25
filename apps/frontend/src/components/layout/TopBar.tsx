@@ -7,8 +7,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { signOut, useSession } from 'next-auth/react';
+import { signOut } from 'next-auth/react';
 import { Menu, LogOut, Clock } from 'lucide-react';
+import { useBotStore } from '@/store/botStore';
 import {
   Select,
   SelectContent,
@@ -19,13 +20,22 @@ import {
 
 interface TopBarProps {
   onToggleSidebar: () => void;
+  accounts: Array<{ id: string; name: string; isActive: boolean }>;
+  selectedAccountId?: string;
+  onSelectAccount: (accountId: string) => void;
 }
 
-export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
-  const { data: session } = useSession();
+export const TopBar: React.FC<TopBarProps> = ({
+  onToggleSidebar,
+  accounts,
+  selectedAccountId,
+  onSelectAccount,
+}) => {
   const [currentTime, setCurrentTime] = useState<string>('');
-  const [isConnected, setIsConnected] = useState(true); // TODO: integrar com Socket.io
-  const [selectedAccount, setSelectedAccount] = useState('account-1'); // TODO: buscar de store
+  const botStatus = useBotStore((state) => state.botStatus);
+  const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
+  const isConnected = botStatus === 'CONNECTED';
+  const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
 
   // Atualizar relógio UTC a cada segundo
   useEffect(() => {
@@ -69,6 +79,12 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
 
       {/* Lado direito: Status + Relógio + Conta + Logout */}
       <div className="flex items-center gap-4">
+        {!isDryRun && (
+          <div className="rounded border border-red-500/60 bg-red-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-red-300">
+            CAPITAL REAL
+          </div>
+        )}
+
         {/* Status de conexão */}
         <div className="flex items-center gap-2">
           {isConnected ? (
@@ -91,14 +107,27 @@ export const TopBar: React.FC<TopBarProps> = ({ onToggleSidebar }) => {
         </div>
 
         {/* Seletor de Conta */}
-        <Select value={selectedAccount} onValueChange={setSelectedAccount}>
+        <Select
+          value={selectValue}
+          onValueChange={(value) => onSelectAccount(value)}
+          disabled={accounts.length === 0}
+        >
           <SelectTrigger className="w-32 h-9 bg-slate-800 border-slate-600 text-slate-200 text-sm">
             <SelectValue placeholder="Conta" />
           </SelectTrigger>
           <SelectContent className="bg-slate-800 border-slate-600">
-            <SelectItem value="account-1">Conta 1</SelectItem>
-            <SelectItem value="account-2">Conta 2</SelectItem>
-            <SelectItem value="account-3">Conta 3</SelectItem>
+            {accounts.length === 0 ? (
+              <SelectItem value="no-account" disabled>
+                Sem contas
+              </SelectItem>
+            ) : (
+              accounts.map((account, index) => (
+                <SelectItem key={account.id} value={account.id} disabled={!account.isActive}>
+                  {account.name || `Conta ${index + 1}`}
+                  {!account.isActive ? ' (inativa)' : ''}
+                </SelectItem>
+              ))
+            )}
           </SelectContent>
         </Select>
 
