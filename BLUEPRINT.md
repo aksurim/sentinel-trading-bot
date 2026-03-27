@@ -406,6 +406,45 @@ Chaves Redis adicionadas:
   oracle:estimated_price, oracle:bitstamp:price
   oracle:coinbase:price, oracle:update_probability
 
+### 4.2 — Evolução Multi-Mercado (Roadmap Controlado)
+
+O Sentinel nasce com foco em **BTC 5min** como estratégia principal. A expansão para novos mercados/intervalos deve ser incremental, sem comprometer estabilidade operacional.
+
+Diretrizes obrigatórias para expansão:
+
+1. **Ativação por etapas (serial):**
+   - Etapa 1: apenas `btc-updown-5m`
+   - Etapa 2: habilitar `btc-updown-15m` por feature flag
+   - Etapa 3: habilitar terceiro mercado somente após validação observacional
+
+2. **Escopo máximo inicial:**
+   - até **3 mercados simultâneos por conta**
+
+3. **Configuração isolada por mercado:**
+   - toda configuração deve ser por `accountId + marketKey`
+   - parâmetros de saída/entrada de um mercado não podem sobrescrever outro
+
+4. **Execução e risco:**
+   - validação de risco é obrigatória por sinal e por mercado
+   - limites globais continuam aplicados no agregado da conta (`MAX_OPEN_POSITIONS`, `MAX_DAILY_LOSS_USDC`)
+
+5. **Dashboard operacional:**
+   - a tela `/dashboard/strategies` deve evoluir para cards por mercado (2 colunas)
+   - cada card precisa de toggle ativo/inativo independente e persistência própria
+   - cada card de orderbook só aparece quando o `marketKey`/estratégia estiver ativo (`isEnabled=true`)
+   - cada card deve exibir book do mercado específico (sem compartilhar snapshot entre mercados)
+
+6. **Critério de progressão:**
+   - não avançar para o próximo mercado sem estabilidade comprovada do anterior
+   - registrar decisão e evidências no `CHANGE_LOG.md`
+
+7. **Rollover de mercado (obrigatório):**
+   - ao encerrar um mercado (ex.: BTC 5min) e iniciar o próximo, o backend deve atualizar subscrições WS automaticamente
+   - snapshots de tokens antigos devem ser descartados para evitar card congelado/stale
+   - é proibido depender de restart do backend para trocar de mercado ativo
+   - card de orderbook deve exibir janela oficial do contrato (`startAt`/`endAt`) e cronômetro regressivo
+   - padrão de horário operacional do frontend: `America/New_York` (ET, com DST)
+
 #### Sinal 2 — Momentum Técnico (peso: 0.30)
 Analisa o movimento recente do BTC usando dados de candles de 1 minuto do Binance.
 
@@ -491,12 +530,24 @@ model Account {
 }
 
 model AccountStrategy {
-  id          String    @id @default(cuid())
-  accountId   String
-  strategyId  String    // "btc5min" | "yesno_arb" | "market_maker" | "news"
-  isEnabled   Boolean   @default(false)
-  config      Json      // parâmetros específicos da estratégia
-  account     Account   @relation(fields: [accountId], references: [id])
+  id                      String    @id @default(cuid())
+  accountId               String
+  strategyId              String    // "btc5min" | "yesno_arb" | "market_maker" | "news"
+  marketKey               String?   // nullable agora; obrigatório no rollout multi-mercado
+  isEnabled               Boolean   @default(false)
+  minConfidence           Float?
+  maxPositionUsdc         Float?
+  maxDailyLossUsdc        Float?
+  maxOpenPositions        Int?
+  arbMinProfitPct         Float?
+  exitStopGainPrice       Float?
+  exitStopGainDelta       Float?
+  exitStopLossDelta       Float?
+  exitBtcReversalPct      Float?
+  exitMinSecondsRemaining Int?
+  config                  Json      @default("{}")
+  extraConfig             Json?
+  account                 Account   @relation(fields: [accountId], references: [id])
 }
 
 model Position {
@@ -597,6 +648,40 @@ Executor Service → cria ordem → assina EIP-712 → POST /order → registra 
 Dashboard Gateway → emite evento Socket.io "signal:executed" → frontend atualiza
 ```
 
+### Gate Obrigatório Pré-Validação Real (5.2.15)
+
+Antes de qualquer validação com `DRY_RUN=false`, os itens abaixo são mandatórios:
+
+1. **Preço de execução sem hardcode**
+   - `ExecutorService` deve usar `signal.suggestedPrice` (fonte: Polymarket midpoint).
+   - `Trade.entryPrice` deve refletir o preço efetivo usado na ordem.
+
+2. **Auditoria DRY_RUN completa**
+   - Cada decisão DRY_RUN deve registrar em `BotLog` (nível `TRADE`):
+     - `priceSource: 'polymarket:midpoint'`
+     - `midpointAtDecision`
+     - `feeRateBps` dinâmico
+     - `orderbookSnapshot` da decisão
+   - Sem esses campos, DRY_RUN é considerado não auditável.
+
+3. **Integridade de persistência de execução**
+   - Criação de `Trade + Position` deve ser atômica (`$transaction`).
+   - `Position.entryLagMs` deve usar latência real (`Date.now() - signal.createdAt`).
+
+4. **Visibilidade operacional do book**
+   - Backend deve emitir `market:orderbook` com `bestBid`, `bestAsk`, `spread`, `midpoint`, `source`.
+   - Frontend deve exibir o book real do contrato Polymarket no cockpit operacional.
+
+5. **Rollover automático sem restart**
+   - Em virada de mercado (5min/15min), o sistema deve migrar para novos `tokenIds` automaticamente.
+   - Evento de orderbook deve carregar `strategyId`, `marketKey`, `marketId`, `isActive` e `updatedAt`.
+   - Frontend deve sinalizar `STALE` quando TTL do book expirar e ocultar books de mercados inativos.
+   - Evento de orderbook deve incluir `marketStartAt`, `marketEndAt`, `secondsRemaining`.
+   - Evento de orderbook deve incluir pressão top-5: `bidDepthTop5`, `askDepthTop5`, `imbalancePct`.
+
+Regra de progressão:
+- Só avançar para 5.2.15 (ordem real) após conclusão e evidência dos pontos 1–4.
+
 ---
 
 ## 7. AUTENTICAÇÃO DA DASHBOARD
@@ -653,13 +738,14 @@ O backend valida o JWT do NextAuth em todas as rotas REST usando um guard NestJS
 ### Páginas e Componentes
 
 #### Página: `/dashboard` (Overview)
-- **TopBar**: Logo "SENTINEL" (monospace, glow verde), status de conexão Polymarket (dot pulsante), seletor de conta ativo, clock UTC
+- **TopBar**: Logo "SENTINEL" (monospace, glow verde), status de conexão Polymarket (dot pulsante), seletor de conta ativo, relógio ET (`America/New_York`) e UTC secundário opcional
 - **StatusBar**: 4 métricas ao vivo: PnL Hoje | Trades Hoje | Win Rate | Posições Abertas
 - **Grid principal** (3 colunas):
-  - Col 1 (40%): BtcPriceChart — gráfico de linha do preço BTC ao vivo + linha de referência do contrato ativo
+  - Col 1 (40%): BtcPriceChart — candles OHLC ao vivo + overlay da janela do contrato ativo
   - Col 2 (35%): ActivePositions — lista de posições abertas com PnL em tempo real
   - Col 3 (25%): SignalFeed — feed vertical de sinais recentes (últimos 20)
 - **LogTerminal** (fundo): terminal de logs ao vivo na parte inferior (altura 200px), scrollável, com syntax highlight por nível (INFO=ciano, WARN=amber, ERROR=vermelho, TRADE=verde)
+- **MarketOrderbookCard**: card por mercado ativo/habilitado com best bid/ask, midpoint, spread, cronômetro (`secondsRemaining`) e métrica de "quebra de braço" (`imbalancePct`)
 
 #### Página: `/dashboard/accounts`
 - Lista de todas as contas configuradas

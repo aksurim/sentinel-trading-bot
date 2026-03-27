@@ -43,8 +43,16 @@ export default () => ({
     maxPositionUsdc: Number(process.env.MAX_POSITION_USDC ?? 50),
     maxDailyLossUsdc: Number(process.env.MAX_DAILY_LOSS_USDC ?? 200),
     maxOpenPositions: Number(process.env.MAX_OPEN_POSITIONS ?? 10),
+    minConfidence: Number(process.env.MIN_CONFIDENCE ?? process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
     btc5minMinConfidence: Number(process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
     arbMinProfitPct: Number(process.env.ARB_MIN_PROFIT_PCT ?? 0.03),
+  },
+  exit: {
+    stopGainPrice: Number(process.env.EXIT_STOP_GAIN_PRICE ?? 0.85),
+    stopGainDelta: Number(process.env.EXIT_STOP_GAIN_DELTA ?? 0.30),
+    stopLossDelta: Number(process.env.EXIT_STOP_LOSS_DELTA ?? 0.15),
+    btcReversalPct: Number(process.env.EXIT_BTC_REVERSAL_PCT ?? 0.20),
+    minSecondsRemaining: Number(process.env.EXIT_MIN_SECONDS_REMAINING ?? 60),
   },
   executor: {
     dryRun: process.env.DRY_RUN === 'true',

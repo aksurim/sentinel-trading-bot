@@ -9,6 +9,7 @@ import { create } from 'zustand';
 
 export interface OpenPosition {
   id: string;
+  accountId: string;
   marketName: string;
   marketSlug: string;
   side: 'YES' | 'NO';

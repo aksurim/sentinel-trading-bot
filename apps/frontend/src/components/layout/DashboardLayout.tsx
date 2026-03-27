@@ -14,8 +14,10 @@ import React, { ReactNode } from 'react';
 import { DashboardRealtimeBootstrap } from '@/components/dashboard/DashboardRealtimeBootstrap';
 import { useBotStore } from '@/store/botStore';
 import { useBtcStore } from '@/store/btcStore';
+import { useDashboardContextStore } from '@/store/dashboardContextStore';
 import { useLatencyStore } from '@/store/latencyStore';
 import { useLogStore } from '@/store/logStore';
+import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { usePositionStore } from '@/store/positionStore';
 import { useSignalStore } from '@/store/signalStore';
 import { Sidebar } from './Sidebar';
@@ -45,6 +47,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [selectedAccountId, setSelectedAccountId] = React.useState<string | undefined>(
     initialActiveAccountId ?? accounts[0]?.id,
+  );
+  const setContextSelectedAccountId = useDashboardContextStore(
+    (state) => state.setSelectedAccountId,
   );
   const previousAccountIdRef = React.useRef<string | undefined>(undefined);
 
@@ -89,6 +94,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   }, [selectedAccountId]);
 
   React.useEffect(() => {
+    setContextSelectedAccountId(selectedAccountId);
+  }, [selectedAccountId, setContextSelectedAccountId]);
+
+  React.useEffect(() => {
     if (!selectedAccountId) {
       return;
     }
@@ -117,6 +126,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     useLogStore.getState().clearLogs();
     useSignalStore.getState().resetSignals();
     usePositionStore.getState().clearPositions();
+    useMarketOrderbookStore.getState().clearEntries();
   }, [selectedAccountId]);
 
   React.useEffect(() => {

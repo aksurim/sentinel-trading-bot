@@ -8,6 +8,14 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { axios } from '@/lib/axios';
 import { ExitConfig, ExitConfigFormData } from '@/types/exit-config';
 
+function readExitConfigPayload(payload: unknown): ExitConfig {
+  if (payload && typeof payload === 'object' && 'data' in (payload as Record<string, unknown>)) {
+    return (payload as { data: ExitConfig }).data;
+  }
+
+  return payload as ExitConfig;
+}
+
 export function useExitConfig(accountId: string) {
   // GET /accounts/:accountId/exit-config
   const query = useQuery({
@@ -16,7 +24,7 @@ export function useExitConfig(accountId: string) {
       const { data } = await axios.get(
         `/accounts/${accountId}/exit-config`,
       );
-      return data.data;
+      return readExitConfigPayload(data);
     },
     staleTime: 1000 * 60 * 5, // 5 minutos
   });
@@ -28,7 +36,7 @@ export function useExitConfig(accountId: string) {
         `/accounts/${accountId}/exit-config`,
         formData,
       );
-      return data.data;
+      return readExitConfigPayload(data);
     },
     onSuccess: () => {
       // Invalidar query para recarregar
@@ -42,7 +50,7 @@ export function useExitConfig(accountId: string) {
       const { data } = await axios.post(
         `/accounts/${accountId}/exit-config/reset`,
       );
-      return data.data;
+      return readExitConfigPayload(data);
     },
     onSuccess: () => {
       query.refetch();

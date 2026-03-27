@@ -18,14 +18,18 @@ interface GammaMarketLike {
   question?: string;
   clobTokenIds?: string;
   outcomes?: string;
+  startDate?: string;
   endDate?: string;
   active?: boolean;
   closed?: boolean;
+  acceptingOrders?: boolean;
+  enableOrderBook?: boolean;
 }
 
 interface ActiveBtc5MinMarket {
   marketId: string;
   marketSlug: string;
+  startsAtMs: number;
   endsAtMs: number;
   yesTokenId: string;
   noTokenId: string;
@@ -42,6 +46,8 @@ export interface PolyStreamStatus {
   currentMarketId: string | null;
   currentMarketSlug: string | null;
   currentSource: 'PRIMARY' | 'FALLBACK' | null;
+  currentMarketStartAt: string | null;
+  currentMarketEndAt: string | null;
   preResyncAt: string | null;
   subscribedAssets: string[];
 }
@@ -54,6 +60,7 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
   private static readonly FALLBACK_SLUG_REGEX = /^bitcoin-5m-\d{4}-\d{2}-\d{2}(?:-\d{2}-\d{2})?$/;
   private static readonly PRE_RESYNC_WINDOW_MS = 30_000;
   private static readonly DISCOVERY_POLL_MS = 15_000;
+  private static readonly POST_EXPIRY_RETRY_MS = 2_000;
   private static readonly MAX_ASSETS_PER_SOCKET = 10;
   private static readonly GAMMA_API_RATE_LIMIT_RETRY_MS = 60_000; // 1 minuto ao receber 429
   private static readonly GAMMA_API_MIN_INTERVAL_MS = 5_000; // Mínimo entre chamadas (5s)
@@ -61,9 +68,11 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
   private isRunning = false;
   private discoveryTimer: NodeJS.Timeout | null = null;
   private preResyncTimer: NodeJS.Timeout | null = null;
+  private postExpiryRetryTimer: NodeJS.Timeout | null = null;
   private preResyncAtMs: number | null = null;
   private currentMarket: ActiveBtc5MinMarket | null = null;
   private subscribedAssets: string[] = [];
+  private syncInProgress = false;
   private lastGammaApiCallMs = 0; // Controlar rate limit local
   private gammaApiRateLimitUntilMs = 0; // Timestamp até quando deve parar de chamar Gamma API
 
@@ -102,7 +111,17 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     }
 
     this.clearPreResyncTimer();
+    this.clearPostExpiryRetry();
     await this.polymarketWsService.stop();
+  }
+
+  async forceSync(reason = 'manual'): Promise<void> {
+    if (!this.isRunning) {
+      return;
+    }
+
+    this.logger.debug(`Forcando ressincronizacao de mercado (${reason}).`);
+    await this.syncMarketLifecycle('interval');
   }
 
   getStatus(): PolyStreamStatus {
@@ -111,33 +130,69 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       currentMarketId: this.currentMarket?.marketId ?? null,
       currentMarketSlug: this.currentMarket?.marketSlug ?? null,
       currentSource: this.currentMarket?.source ?? null,
+      currentMarketStartAt: this.currentMarket
+        ? new Date(this.currentMarket.startsAtMs).toISOString()
+        : null,
+      currentMarketEndAt: this.currentMarket
+        ? new Date(this.currentMarket.endsAtMs).toISOString()
+        : null,
       preResyncAt: this.preResyncAtMs ? new Date(this.preResyncAtMs).toISOString() : null,
       subscribedAssets: [...this.subscribedAssets],
     };
   }
 
-  private async syncMarketLifecycle(trigger: 'bootstrap' | 'interval' | 'pre-expiry'): Promise<void> {
+  private async syncMarketLifecycle(
+    trigger: 'bootstrap' | 'interval' | 'pre-expiry' | 'post-expiry-retry',
+  ): Promise<void> {
     if (!this.isRunning) {
       return;
     }
 
-    const market = await this.discoverActiveMarket();
-    if (!market) {
-      this.logger.warn('Nenhum mercado BTC 5m ativo encontrado para subscricao WS.');
+    if (this.syncInProgress) {
       return;
     }
 
-    const hasChanged = !this.currentMarket || this.currentMarket.marketId !== market.marketId;
+    this.syncInProgress = true;
 
-    if (hasChanged) {
-      await this.applyMarketSubscription(market);
-      this.logger.log(
-        `Mercado BTC 5m sincronizado (${trigger}): ${market.marketSlug} [${market.source}]`,
-      );
+    try {
+
+      const market = await this.discoverActiveMarket();
+      if (!market) {
+        if (trigger !== 'post-expiry-retry') {
+          this.logger.warn('Nenhum mercado BTC 5m ativo encontrado para subscricao WS.');
+        }
+
+        // Evita exibir snapshots congelados quando o mercado atual encerra e o próximo ainda não foi descoberto.
+        if (this.currentMarket && this.currentMarket.endsAtMs <= Date.now()) {
+          await this.polymarketWsService.setSubscription([]);
+          this.subscribedAssets = [];
+          this.currentMarket = null;
+          this.clearPreResyncTimer();
+        }
+
+        // Enquanto não houver mercado ativo, mantém tentativas rápidas de redescoberta.
+        if (!this.currentMarket) {
+          this.schedulePostExpiryRetry();
+        }
+
+        return;
+      }
+
+      const hasChanged = !this.currentMarket || this.currentMarket.marketId !== market.marketId;
+
+      if (hasChanged) {
+        await this.applyMarketSubscription(market);
+        this.logger.log(
+          `Mercado BTC 5m sincronizado (${trigger}): ${market.marketSlug} [${market.source}]`,
+        );
+      }
+
+      this.currentMarket = market;
+      this.clearPostExpiryRetry();
+      this.schedulePreExpiryResync(market.endsAtMs);
+    } finally {
+      this.syncInProgress = false;
     }
-
-    this.currentMarket = market;
-    this.schedulePreExpiryResync(market.endsAtMs);
   }
 
   private async applyMarketSubscription(market: ActiveBtc5MinMarket): Promise<void> {
@@ -153,9 +208,17 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       );
     }
 
-    await this.polymarketWsService.setSubscription(assets);
-    await this.polymarketWsService.start();
+    this.logger.log(
+      `[ROLLOVER] Aplicando subscricao: marketId=${market.marketId} assets=[${assets.join(',')}]`,
+    );
+
+    await this.polymarketWsService.restartWithSubscription(assets);
     this.subscribedAssets = assets;
+
+    const wsStatus = this.polymarketWsService.getStatus();
+    this.logger.log(
+      `[ROLLOVER] Pos-aplicacao: wsConnected=${wsStatus.connected} subscribedAssets=[${wsStatus.subscribedAssetIds.join(',')}]`,
+    );
   }
 
   private schedulePreExpiryResync(endsAtMs: number): void {
@@ -178,6 +241,24 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     }
 
     this.preResyncAtMs = null;
+  }
+
+  private schedulePostExpiryRetry(): void {
+    if (this.postExpiryRetryTimer) {
+      return;
+    }
+
+    this.postExpiryRetryTimer = setTimeout(() => {
+      this.postExpiryRetryTimer = null;
+      void this.syncMarketLifecycle('post-expiry-retry');
+    }, PolyStreamService.POST_EXPIRY_RETRY_MS);
+  }
+
+  private clearPostExpiryRetry(): void {
+    if (this.postExpiryRetryTimer) {
+      clearTimeout(this.postExpiryRetryTimer);
+      this.postExpiryRetryTimer = null;
+    }
   }
 
   private async discoverActiveMarket(): Promise<ActiveBtc5MinMarket | null> {
@@ -206,7 +287,86 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       return null;
     }
 
+    const fromMarkets = await this.discoverFromActiveMarkets();
+    if (fromMarkets) {
+      return fromMarkets;
+    }
+
     return this.discoverFromActiveEvents();
+  }
+
+  private async discoverFromActiveMarkets(): Promise<ActiveBtc5MinMarket | null> {
+    const endpoint = `${this.getGammaMarketsBaseUrl()}?active=true&closed=false&limit=100`;
+
+    const now = Date.now();
+    const timeSinceLastCall = now - this.lastGammaApiCallMs;
+    if (timeSinceLastCall < PolyStreamService.GAMMA_API_MIN_INTERVAL_MS) {
+      const waitMs = PolyStreamService.GAMMA_API_MIN_INTERVAL_MS - timeSinceLastCall;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+
+    this.lastGammaApiCallMs = Date.now();
+
+    try {
+      const response = await fetch(endpoint);
+
+      if (response.status === 429) {
+        this.gammaApiRateLimitUntilMs = Date.now() + PolyStreamService.GAMMA_API_RATE_LIMIT_RETRY_MS;
+        this.logger.warn(
+          `Gamma /markets retornou 429 (rate limit). Pausando descoberta até ${new Date(this.gammaApiRateLimitUntilMs).toISOString()}`,
+        );
+        return null;
+      }
+
+      if (!response.ok) {
+        throw new Error(`Gamma /markets retornou status ${response.status}.`);
+      }
+
+      const payload = (await response.json()) as unknown;
+      if (!Array.isArray(payload)) {
+        return null;
+      }
+
+      const candidates: MarketCandidate[] = [];
+      for (const item of payload) {
+        if (!item || typeof item !== 'object') {
+          continue;
+        }
+
+        const candidate = this.mapMarketCandidate(item as GammaMarketLike);
+        if (candidate) {
+          candidates.push(candidate);
+        }
+      }
+
+      if (candidates.length === 0) {
+        return null;
+      }
+
+      const nowMs = Date.now();
+      const filtered = candidates.filter((entry) => {
+        const durationMs = entry.market.endsAtMs - entry.market.startsAtMs;
+        const startsBeforeNow = entry.market.startsAtMs <= nowMs + 60_000;
+        const isShortWindow = durationMs >= 4 * 60_000 && durationMs <= 6 * 60_000;
+        return startsBeforeNow && isShortWindow;
+      });
+
+      const sourceList = filtered.length > 0 ? filtered : candidates;
+      sourceList.sort((left, right) => {
+        if (left.sortPriority !== right.sortPriority) {
+          return left.sortPriority - right.sortPriority;
+        }
+
+        return left.market.endsAtMs - right.market.endsAtMs;
+      });
+
+      return sourceList[0].market;
+    } catch (error) {
+      this.logger.error(
+        `Erro ao chamar Gamma /markets: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
   }
 
   private async discoverFromActiveEvents(): Promise<ActiveBtc5MinMarket | null> {
@@ -347,6 +507,12 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     return `${gammaApiBaseUrl.replace(/\/$/, '')}/events`;
   }
 
+  private getGammaMarketsBaseUrl(): string {
+    const gammaApiBaseUrl =
+      this.configService.get<string>('polymarket.gammaApi') ?? 'https://gamma-api.polymarket.com';
+    return `${gammaApiBaseUrl.replace(/\/$/, '')}/markets`;
+  }
+
   private extractEventList(payload: unknown): GammaEventLike[] {
     if (Array.isArray(payload)) {
       return payload.map((item) => this.parseGammaEvent(item)).filter((item): item is GammaEventLike => Boolean(item));
@@ -388,6 +554,10 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       return null;
     }
 
+    if (market.enableOrderBook === false || market.acceptingOrders === false) {
+      return null;
+    }
+
     const marketId = typeof market.id === 'string' ? market.id.trim() : '';
     if (!marketId) {
       return null;
@@ -402,6 +572,19 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     if (!Number.isFinite(endsAtMs) || endsAtMs <= Date.now()) {
       return null;
     }
+
+    const parsedStartAtMs =
+      typeof market.startDate === 'string' ? Date.parse(market.startDate) : Number.NaN;
+    const fallbackStartAtMs = endsAtMs - 5 * 60 * 1000;
+    const candidateStartAtMs = Number.isFinite(parsedStartAtMs)
+      ? parsedStartAtMs
+      : fallbackStartAtMs;
+
+    // Protege contra payload inconsistente da Gamma (start >= end), evitando janela invertida na UI.
+    const startsAtMs =
+      candidateStartAtMs >= endsAtMs || endsAtMs - candidateStartAtMs > 10 * 60 * 1000
+        ? fallbackStartAtMs
+        : candidateStartAtMs;
 
     const tokenIds = this.parseStringArray(market.clobTokenIds);
     if (tokenIds.length < 2) {
@@ -419,13 +602,14 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       return null;
     }
 
-    const resolvedSource = sourceHint ?? this.resolveMarketSource(marketSlug);
+    const resolvedSource = sourceHint ?? this.resolveMarketSource(marketSlug, market.question);
 
     if (resolvedSource === 'PRIMARY') {
       return {
         market: {
           marketId,
           marketSlug,
+          startsAtMs,
           endsAtMs,
           yesTokenId,
           noTokenId,
@@ -440,6 +624,7 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
         market: {
           marketId,
           marketSlug,
+          startsAtMs,
           endsAtMs,
           yesTokenId,
           noTokenId,
@@ -460,12 +645,28 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     return value as GammaEventLike;
   }
 
-  private resolveMarketSource(marketSlug: string): ActiveBtc5MinMarket['source'] | null {
+  private resolveMarketSource(
+    marketSlug: string,
+    marketQuestion?: string,
+  ): ActiveBtc5MinMarket['source'] | null {
     if (PolyStreamService.PRIMARY_SLUG_REGEX.test(marketSlug)) {
       return 'PRIMARY';
     }
 
     if (PolyStreamService.FALLBACK_SLUG_REGEX.test(marketSlug)) {
+      return 'FALLBACK';
+    }
+
+    // Fallback robusto: quando o slug muda de padrão, usa heurística textual BTC + 5m.
+    const normalized = `${marketSlug} ${marketQuestion ?? ''}`.toLowerCase();
+    const hasBitcoin = normalized.includes('bitcoin') || normalized.includes('btc');
+    const hasFiveMinute =
+      normalized.includes('5min') ||
+      normalized.includes('5-min') ||
+      normalized.includes('5 min') ||
+      normalized.includes('5 minute');
+
+    if (hasBitcoin && hasFiveMinute) {
       return 'FALLBACK';
     }
 

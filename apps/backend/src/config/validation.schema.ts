@@ -49,8 +49,15 @@ export const validationSchema = Joi.object({
   MAX_POSITION_USDC: Joi.number().positive().required(),
   MAX_DAILY_LOSS_USDC: Joi.number().positive().required(),
   MAX_OPEN_POSITIONS: Joi.number().integer().positive().required(),
+  MIN_CONFIDENCE: Joi.number().min(0).max(1).optional(),
   BTC5MIN_MIN_CONFIDENCE: Joi.number().min(0).max(1).required(),
   ARB_MIN_PROFIT_PCT: Joi.number().min(0).required(),
+
+  EXIT_STOP_GAIN_PRICE: Joi.number().min(0).max(1).optional(),
+  EXIT_STOP_GAIN_DELTA: Joi.number().min(0).optional(),
+  EXIT_STOP_LOSS_DELTA: Joi.number().min(0).optional(),
+  EXIT_BTC_REVERSAL_PCT: Joi.number().min(0).optional(),
+  EXIT_MIN_SECONDS_REMAINING: Joi.number().integer().min(1).optional(),
 
   DRY_RUN: Joi.boolean().default(false),
 

@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { StrategiesControl } from '@/components/dashboard/StrategiesControl';
+import { useAccounts } from '@/hooks/useAccounts';
+import { useDashboardContextStore } from '@/store/dashboardContextStore';
 
 /**
  * Página: /dashboard/strategies
@@ -25,6 +27,10 @@ import { StrategiesControl } from '@/components/dashboard/StrategiesControl';
 export default function StrategiesPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const { accounts } = useAccounts();
+  const selectedAccountId = useDashboardContextStore((state) => state.selectedAccountId);
+
+  const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -48,11 +54,31 @@ export default function StrategiesPage() {
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-slate-100 mb-2">⚙️ CONTROLE DE ESTRATÉGIAS</h1>
-        <p className="text-slate-400">Configure parâmetros de cada estratégia por conta</p>
+        <p className="text-slate-400">
+          Configure risco e saída por mercado da conta ativa em tempo real.
+        </p>
+      </div>
+
+      {/* Contexto de conta selecionada */}
+      <div className="rounded border border-slate-700 bg-slate-900/60 px-4 py-3 text-sm text-slate-300">
+        Conta selecionada:{' '}
+        <span className="font-semibold text-cyan-300">
+          {selectedAccount?.name ?? (selectedAccountId ? `${selectedAccountId.slice(0, 10)}...` : 'nenhuma')}
+        </span>
       </div>
 
       {/* Conteúdo */}
-      <StrategiesControl />
+      {selectedAccountId ? (
+        <StrategiesControl accountId={selectedAccountId} />
+      ) : (
+        <div className="rounded border border-amber-700 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+          Nenhuma conta selecionada. Selecione uma conta no topo da dashboard para configurar estratégia.
+        </div>
+      )}
+
+      <div className="rounded border border-slate-700 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
+        O card do mercado concentra os parâmetros essenciais de risco e saída para operação.
+      </div>
     </div>
   );
 }

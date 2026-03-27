@@ -6,7 +6,7 @@
 
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { signOut } from 'next-auth/react';
 import { Menu, LogOut, Clock } from 'lucide-react';
 import { useBotStore } from '@/store/botStore';
@@ -31,16 +31,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   selectedAccountId,
   onSelectAccount,
 }) => {
-  const [currentTime, setCurrentTime] = useState<string>('');
+  const [currentEtTime, setCurrentEtTime] = useState<string>('');
+  const [currentUtcTime, setCurrentUtcTime] = useState<string>('');
   const botStatus = useBotStore((state) => state.botStatus);
   const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
   const isConnected = botStatus === 'CONNECTED';
   const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
 
-  // Atualizar relógio UTC a cada segundo
+  // Atualizar relógio operacional (ET) + referência UTC a cada segundo.
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
+      const etTime = now.toLocaleTimeString('pt-BR', {
+        hour12: false,
+        timeZone: 'America/New_York',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
       const utcTime = now.toLocaleTimeString('pt-BR', {
         hour12: false,
         timeZone: 'UTC',
@@ -48,7 +56,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         minute: '2-digit',
         second: '2-digit',
       });
-      setCurrentTime(utcTime);
+      setCurrentEtTime(etTime);
+      setCurrentUtcTime(utcTime);
     };
 
     updateTime();
@@ -100,10 +109,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Relógio UTC */}
+        {/* Relógio ET (operacional) + UTC secundário */}
         <div className="flex items-center gap-2 text-slate-300 hidden sm:flex">
           <Clock size={16} className="text-slate-400" />
-          <span className="text-sm font-mono">{currentTime || '--:--:--'} UTC</span>
+          <span className="text-sm font-mono">{currentEtTime || '--:--:--'} ET</span>
+          <span className="text-[11px] text-slate-500">{currentUtcTime || '--:--:--'} UTC</span>
         </div>
 
         {/* Seletor de Conta */}

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service';
+import { StrategyConfigService } from '../strategies/strategy-config.service';
 
 /**
  * Interface mínima de TradingSignal para validação
@@ -46,32 +47,33 @@ export interface RiskValidationResult {
 export class RiskService {
   private readonly logger = new Logger('RiskService');
 
-  private readonly maxPositionUsdc: number;
-  private readonly maxDailyLossUsdc: number;
-  private readonly maxOpenPositions: number;
+  private readonly fallbackMaxPositionUsdc: number;
+  private readonly fallbackMaxDailyLossUsdc: number;
+  private readonly fallbackMaxOpenPositions: number;
 
   constructor(
     private readonly configService: ConfigService,
-    private readonly prismaService: PrismaService
+    private readonly prismaService: PrismaService,
+    private readonly strategyConfigService: StrategyConfigService,
   ) {
-    this.maxPositionUsdc = this.configService.get<number>(
-      'MAX_POSITION_USDC',
-      1
+    this.fallbackMaxPositionUsdc = this.configService.get<number>(
+      'risk.maxPositionUsdc',
+      1,
     );
-    this.maxDailyLossUsdc = this.configService.get<number>(
-      'MAX_DAILY_LOSS_USDC',
-      1
+    this.fallbackMaxDailyLossUsdc = this.configService.get<number>(
+      'risk.maxDailyLossUsdc',
+      1,
     );
-    this.maxOpenPositions = this.configService.get<number>(
-      'MAX_OPEN_POSITIONS',
-      5
+    this.fallbackMaxOpenPositions = this.configService.get<number>(
+      'risk.maxOpenPositions',
+      5,
     );
 
     this.logger.log(
       `RiskService inicializado com limites: ` +
-      `max_position=${this.maxPositionUsdc}$, ` +
-      `max_daily_loss=${this.maxDailyLossUsdc}$, ` +
-      `max_open=${this.maxOpenPositions}`
+      `max_position=${this.fallbackMaxPositionUsdc}$, ` +
+      `max_daily_loss=${this.fallbackMaxDailyLossUsdc}$, ` +
+      `max_open=${this.fallbackMaxOpenPositions}`,
     );
   }
 
@@ -108,13 +110,15 @@ export class RiskService {
         );
       }
 
+      const limits = await this.getRiskLimits(signal);
+
       // Validação 3: Daily loss < MAX_DAILY_LOSS_USDC
       const dailyLoss = await this.calculateDailyLoss(signal.accountId);
-      if (dailyLoss < -this.maxDailyLossUsdc) {
+      if (dailyLoss < -limits.maxDailyLossUsdc) {
         await this.logRejection(signal, 'DAILY_LOSS_EXCEEDED', dailyLoss);
         return this.rejectSignal(
           'DAILY_LOSS_EXCEEDED',
-          `Daily loss de $${Math.abs(dailyLoss).toFixed(2)} excede limite de $${this.maxDailyLossUsdc}`
+          `Daily loss de $${Math.abs(dailyLoss).toFixed(2)} excede limite de $${limits.maxDailyLossUsdc}`,
         );
       }
 
@@ -126,7 +130,7 @@ export class RiskService {
         },
       });
 
-      if (openPositionsCount >= this.maxOpenPositions) {
+      if (openPositionsCount >= limits.maxOpenPositions) {
         await this.logRejection(
           signal,
           'MAX_POSITIONS_REACHED',
@@ -134,17 +138,17 @@ export class RiskService {
         );
         return this.rejectSignal(
           'MAX_POSITIONS_REACHED',
-          `Conta tem ${openPositionsCount} posições abertas (máximo: ${this.maxOpenPositions})`
+          `Conta tem ${openPositionsCount} posições abertas (máximo: ${limits.maxOpenPositions})`,
         );
       }
 
       // Validação 5: Tamanho sugerido <= MAX_POSITION_USDC
-      const suggestedSize = signal.suggestedSize || this.maxPositionUsdc;
-      if (suggestedSize > this.maxPositionUsdc) {
+      const suggestedSize = signal.suggestedSize || limits.maxPositionUsdc;
+      if (suggestedSize > limits.maxPositionUsdc) {
         await this.logRejection(signal, 'POSITION_SIZE_EXCEEDED', suggestedSize);
         return this.rejectSignal(
           'POSITION_SIZE_EXCEEDED',
-          `Tamanho de $${suggestedSize.toFixed(2)} excede limite de $${this.maxPositionUsdc}`
+          `Tamanho de $${suggestedSize.toFixed(2)} excede limite de $${limits.maxPositionUsdc}`,
         );
       }
 
@@ -186,6 +190,40 @@ export class RiskService {
         `Erro interno: ${error.message}`
       );
     }
+  }
+
+  private async getRiskLimits(signal: TradingSignal): Promise<{
+    maxPositionUsdc: number;
+    maxDailyLossUsdc: number;
+    maxOpenPositions: number;
+  }> {
+    try {
+      const config = await this.strategyConfigService.getEffectiveConfig(
+        signal.accountId,
+        signal.strategyId,
+        this.resolveMarketKey(signal.strategyId),
+      );
+
+      return {
+        maxPositionUsdc: config.maxPositionUsdc,
+        maxDailyLossUsdc: config.maxDailyLossUsdc,
+        maxOpenPositions: config.maxOpenPositions,
+      };
+    } catch {
+      return {
+        maxPositionUsdc: this.fallbackMaxPositionUsdc,
+        maxDailyLossUsdc: this.fallbackMaxDailyLossUsdc,
+        maxOpenPositions: this.fallbackMaxOpenPositions,
+      };
+    }
+  }
+
+  private resolveMarketKey(strategyId: string): string | undefined {
+    if (strategyId === 'btc5min') {
+      return 'btc-updown-5m';
+    }
+
+    return undefined;
   }
 
   /**

@@ -301,8 +301,12 @@
   ⏸️ DECISÃO OPERACIONAL (2026-03-24):
      Aguardar FASE 6 (Dashboard) estar pronta ANTES de executar validação real.
      Motivo: Monitorar visualmente na dashboard durante execução da ordem.
-     Sequência: Fase 6 → depois validar 5.2.15
+     Sequência original: Fase 6 → depois validar 5.2.15
      Risco: até $1 USDC (valor mínimo de operação)
+
+  🔒 GATE ATUALIZADO (2026-03-25 — NORTE_ARQUITETURAL):
+     Antes de 5.2.15, executar obrigatoriamente as etapas 5.14 (correções críticas)
+     e 5.15 (visibilidade de orderbook). Sem isso, validação real fica bloqueada.
 
 ### 5.3 — LatencyMonitorService (NOVO — aprimora Sinal 1)
 - [x] Criar `src/strategies/btc5min/latency-monitor.service.ts`
@@ -410,6 +414,65 @@
 - [x] No DashboardGateway: emitir sinal como `signal:new` para o frontend mostrar diferente
 - [x] **Verificar:** com `DRY_RUN=true`, sinais aparecem em log sem criar ordens reais (implementado)
 
+### 5.14 — GATE PRÉ-5.2.15: Correções Críticas de Execução e Auditoria (ETAPA A)
+- [x] Corrigir no `ExecutorService` o uso de preço hardcoded `0.5` para usar `signal.suggestedPrice`
+- [x] Corrigir persistência de `Trade.entryPrice` para refletir preço efetivo da decisão (sem hardcode)
+- [x] Corrigir cálculo de `Position.entryLagMs` usando `signal.createdAt` (latência real)
+- [x] Corrigir criação de `Trade + Position` com transação atômica (`$transaction`) sem `positionId` vazio
+- [x] Em `DRY_RUN`, registrar `BotLog` auditável com campos obrigatórios:
+  - [x] `priceSource='polymarket:midpoint'`
+  - [x] `midpointAtDecision`
+  - [x] `feeRateBps` dinâmico
+  - [x] `orderbookSnapshot` no momento da decisão
+- [x] **Verificar:** DRY_RUN com logs TRADE auditáveis prova fonte Polymarket (não Binance/hardcoded)
+- [x] **Verificar:** query de auditoria confirma ausência de decisões com preço fixo 0.50
+
+### 5.15 — GATE PRÉ-5.2.15: Visibilidade de Orderbook no Frontend (ETAPA B)
+- [x] No `DashboardGateway`, emitir evento `market:orderbook` com best bid/ask, spread, midpoint e source
+- [x] Criar componente frontend mínimo de mercado (`MarketCard`/equivalente) para exibir orderbook Polymarket ativo
+- [x] Integrar `useSocket` para consumir `market:orderbook` com timestamp de fonte
+- [x] Mostrar claramente fonte dos preços no card (`polymarket:ws`) para evitar ambiguidade operacional
+- [ ] **Verificar:** operador visualiza book real do contrato (YES/NO) em tempo real
+
+### 5.15.1 — Rollover de Mercado + Escopo por Estratégia Ativa (CRÍTICO)
+
+Problema observado em produção local:
+- ao encerrar o contrato BTC 5min e iniciar o próximo, card de orderbook pode ficar estático (ex.: bid 0 / ask 1 / mid 0.5) até reiniciar backend.
+
+Objetivo arquitetural:
+- orderbook deve seguir automaticamente o **mercado ativo atual** sem restart;
+- cada card de orderbook deve existir apenas para estratégia/mercado com `isEnabled=true` na tela de estratégias.
+
+- [ ] Backend: criar `MarketRegistryService` (ou equivalente) com mapa de mercados ativos por `strategyId + marketKey`
+- [ ] Backend: atualizar registry em loop (ex.: 10-15s) e detectar rollover (`oldMarketId -> newMarketId`)
+- [x] Backend: descoberta prioriza `/markets` com `order=end_date&ascending=true` e filtros `acceptingOrders/enableOrderBook`
+- [x] Backend: ao detectar rollover, atualizar subscrição do `PolymarketWsService` com novos `tokenIds` (YES/NO)
+- [x] Backend: no rollover, forçar reconexão WS com nova subscrição (`restartWithSubscription`) para garantir `initial_dump`
+- [x] Backend: `restartWithSubscription` deve conectar mesmo quando `isRunning` não estava ativo (evitar `wsConnected=false` pós-rollover)
+- [x] Backend: remover snapshots stale de tokens antigos ao trocar mercado
+- [x] Backend: `market:orderbook` deve incluir `marketId`, `marketKey`, `strategyId`, `isActive` e `source`
+- [ ] Backend: emitir apenas books de mercados atualmente ativos e habilitados em configuração
+- [x] Frontend: renderizar cards de orderbook dinamicamente por `marketKey` habilitado
+- [x] Frontend: ocultar card quando estratégia/mercado estiver desativado
+- [x] Frontend: badge `STALE` quando `updatedAt` ultrapassar TTL (ex.: > 5s)
+- [x] Frontend: ao trocar conta/mercado, limpar snapshots anteriores para evitar “ghost book”
+- [x] Frontend: ao receber novo `marketId` no mesmo `strategyId+marketKey`, remover entries do mercado anterior
+- [x] Frontend: mostrar janela do contrato no card (`startAt` / `endAt`) e cronômetro regressivo sincronizado com a Polymarket
+- [x] Frontend: exibir horário no padrão da operação da Polymarket (`America/New_York`, UTC-4/UTC-5 com DST)
+- [x] Frontend: adicionar métrica de "quebra de braço" (imbalance bid/ask top-5 por lado)
+- [x] Backend: incluir no evento `market:orderbook` campos de tempo do mercado (`marketStartAt`, `marketEndAt`, `secondsRemaining`)
+- [x] Backend: incluir no evento `market:orderbook` métricas de pressão (`bidDepthTop5`, `askDepthTop5`, `imbalancePct`)
+- [x] Backend: não emitir `market:orderbook` com fallback artificial (`bid=0/ask=1`) sem snapshot real
+- [x] Frontend: quando countdown zerar, enviar `market:rollover:request` para forçar refresh no backend (com debounce)
+- [x] Frontend: mostrar estado `ROLLING OVER` durante transição de contrato
+- [ ] **Verificar:** ao virar candle de 5min, orderbook troca automaticamente para novo mercado sem reiniciar backend
+- [ ] **Verificar:** com 2 mercados habilitados no futuro (ex.: BTC 5m + BTC 15m), cada card mostra book correto e independente
+- [ ] **Verificar:** cronômetro no card acompanha o mesmo ciclo exibido na Polymarket (janela ex.: 9:05–9:10 PM ET)
+
+### 5.16 — Desbloqueio da Validação Real 5.2.15
+- [ ] Executar checklist de desbloqueio: 5.14 completo + 5.15 completo + DRY_RUN auditado
+- [ ] Só então validar item 5.2.15 (sem DRY_RUN) com exposição mínima de risco ($1)
+
 ---
 
 ## FASE 6 — DASHBOARD COMPLETO (VERSÃO MELHORADA)
@@ -424,6 +487,12 @@
 - [x] Aplicar tema dark futurista com variáveis CSS do BLUEPRINT (já definidas em globals.css)
 - [x] Toaster global no layout (já implementado — confirmar que funciona em todas as páginas)
 - [x] **Verificar:** layout sem overflow em resolução 1366x768 e 1920x1080
+
+### 6.1.1 — Alinhamento de Fuso Operacional (Polymarket)
+
+- [x] TopBar: exibir horário operacional em `America/New_York` (ET), com indicação de DST
+- [x] Opcional: exibir UTC secundário em fonte menor (referência técnica)
+- [ ] **Verificar:** horário do TopBar confere com o relógio/janela dos contratos na Polymarket
 
 ### 6.2 — Página Overview (/dashboard) — Cockpit Operacional ✅ COMPLETA
 
@@ -441,6 +510,11 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 - [x] Cores: verde (up) / vermelho (down)
 - [x] Badge: preço atual + variação % em tempo real
 - [x] **Verificar:** gráfico renderiza e atualiza sem lag
+
+#### BtcPriceChart — Evolução para Candles Operacionais
+- [ ] Evoluir visual para candles OHLC reais (sem aparência de tabela numérica)
+- [ ] Mostrar período ativo do contrato como overlay (faixa temporal do mercado corrente)
+- [ ] **Verificar:** candles e janela do contrato ajudam leitura de entrada/saída em fim de tempo
 
 #### LatencyPanel ✅ (refatorado)
 - [x] Criar `src/components/dashboard/LatencyPanel.tsx`
@@ -546,6 +620,19 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 - [x] Salvar via PATCH /accounts/:id/strategies
 - [x] **Verificar:** mudar parâmetro em runtime (simulado em localhost)
 
+### 6.4.1 — Persistência Real de Estratégias no Banco (CRÍTICO)
+
+- [x] Criar/validar modelo de banco para configuração por `accountId + strategyId (+ marketKey quando aplicável)`
+- [x] Garantir chave única para evitar duplicidade de configuração por conta/estratégia/mercado
+- [x] Criar migration Prisma para os campos persistidos de estratégia (toggles + parâmetros)
+- [x] No backend, ajustar `PATCH /accounts/:id/strategies` para fazer upsert (não apenas estado em memória)
+- [x] No backend, ajustar `GET` de estratégias para ler primeiro do banco e aplicar defaults só quando não houver registro
+- [x] No frontend, ao abrir `/dashboard/strategies`, hidratar formulário com valores vindos do backend persistido
+- [x] No frontend, após salvar, invalidar cache (React Query/Zustand) e revalidar dados antes de renderizar novamente
+- [x] **Verificar:** alterar valor, navegar para outra tela e voltar mantém o valor salvo (sem reset para padrão)
+- [x] **Verificar:** reiniciar backend mantém configurações de estratégia já salvas
+- [x] **Verificar:** cada estratégia mantém configuração independente (mudança em BTC 5min não altera YES/NO Arb)
+
 #### /dashboard/settings — Configurações Globais ✅
 - [x] Limites de risco globais: MAX_DAILY_LOSS_USDC, MAX_OPEN_POSITIONS
 - [x] Toggle DRY_RUN (com aviso visual claro quando desativado: "OPERANDO COM CAPITAL REAL")
@@ -605,6 +692,45 @@ O operador deve conseguir responder estas perguntas em menos de 10 segundos olha
 6. Quanto ganhei/perdi hoje? (StatusBar)
 
 Se qualquer uma dessas perguntas demorar mais de 10 segundos para ser respondida visualmente, a fase 6 não está completa.
+
+---
+
+## FASE 6.7 — EVOLUÇÃO MULTI-MERCADO (PLANEJADA)
+
+> Objetivo: manter o foco operacional inicial em `BTC 5min` e evoluir de forma controlada para novos mercados/intervalos.
+> Escopo alvo: até **3 mercados simultâneos** por conta (ex.: BTC 5min, BTC 15min, BTC 30min), sempre com validação de risco por mercado.
+
+### 6.7.1 — Modelo de Configuração por Mercado
+- [ ] Definir `marketKey` canônico por estratégia/intervalo (ex.: `btc-updown-5m`, `btc-updown-15m`)
+- [ ] Estruturar configuração por `accountId + marketKey` (toggle + parâmetros)
+- [ ] Garantir fallback para defaults globais quando não houver config específica
+- [ ] **Verificar:** mudar config de um mercado não altera outro mercado
+
+### 6.7.2 — Backend de Estratégias por Mercado
+- [ ] Criar endpoint para listar mercados configuráveis por conta
+- [ ] Criar endpoint para atualizar configuração de um mercado específico por conta
+- [ ] Persistir status ativo/inativo por mercado em banco
+- [ ] Garantir validação de limites de risco por mercado (sem bypass)
+- [ ] **Verificar:** conta com mercado inativo não gera sinal para esse mercado
+
+### 6.7.3 — UI de Estratégias em Cards (2 colunas)
+- [ ] Página `/dashboard/strategies` deve exibir cards por mercado (grid 2 colunas)
+- [ ] Cada card mostra: nome do mercado, status (ATIVO/INATIVO), parâmetros de saída e botão salvar
+- [ ] Cada card deve ter toggle independente de ativação
+- [ ] Exibir claramente a conta selecionada no topo da página
+- [ ] **Verificar:** operador consegue editar e salvar `BTC 5min` sem impactar `BTC 15min`
+
+### 6.7.4 — Execução Simultânea Controlada
+- [ ] Permitir execução simultânea de até 3 mercados por conta
+- [ ] Isolar fila/execução por `marketKey` para evitar bloqueio cruzado
+- [ ] Aplicar `MAX_OPEN_POSITIONS` e `MAX_DAILY_LOSS_USDC` no agregado da conta
+- [ ] **Verificar:** falha em um mercado não para os outros mercados ativos
+
+### 6.7.5 — Ordem de Ativação em Produção
+- [ ] Primeiro liberar apenas `BTC 5min` (estável)
+- [ ] Depois liberar `BTC 15min` com feature flag por conta
+- [ ] Só liberar terceiro mercado após validação observacional mínima (24h)
+- [ ] **Verificar:** dashboard mostra claramente quais mercados estão ativos por conta
 
 ---
 

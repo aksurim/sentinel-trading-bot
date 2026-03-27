@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { BtcPriceChart } from '@/components/charts/BtcPriceChart';
 import { LatencyPanel } from '@/components/dashboard/LatencyPanel';
 import { ActivePositions } from '@/components/dashboard/ActivePositions';
+import { MarketOrderbookCard } from '@/components/dashboard/MarketOrderbookCard';
 import { SignalFeed } from '@/components/dashboard/SignalFeed';
 import { LogTerminal } from '@/components/terminal/LogTerminal';
 
@@ -70,6 +71,9 @@ export default function DashboardPage() {
 
         {/* COLUNA 2 (35%): ActivePositions + SignalFeed */}
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-4 min-h-0">
+          <div className="min-h-[180px]">
+            <MarketOrderbookCard />
+          </div>
           <div className="flex-1 min-h-0 overflow-auto">
             <ActivePositions />
           </div>

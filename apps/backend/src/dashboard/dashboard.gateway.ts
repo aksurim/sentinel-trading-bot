@@ -1,8 +1,10 @@
 import {
+  MessageBody,
   ConnectedSocket,
   OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
+  SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
@@ -13,6 +15,8 @@ import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { HeartbeatService } from '../executor/heartbeat.service';
 import { BtcPriceUpdateEvent, BinanceWsService } from '../polymarket/binance-ws.service';
+import { PolyStreamService } from '../polymarket/poly-stream.service';
+import { PolymarketWsService } from '../polymarket/websocket.service';
 import { RedisService } from '../redis/redis.service';
 
 interface DashboardJwtPayload {
@@ -75,6 +79,26 @@ interface BotLogPayload {
   createdAt: string;
 }
 
+interface MarketOrderbookPayload {
+  strategyId: string;
+  marketKey: string;
+  marketId: string;
+  isActive: boolean;
+  marketStartAt: string | null;
+  marketEndAt: string | null;
+  secondsRemaining: number;
+  tokenId: string;
+  bestBid: string;
+  bestAsk: string;
+  spread: string;
+  midpoint: number;
+  bidDepthTop5: number;
+  askDepthTop5: number;
+  imbalancePct: number;
+  timestamp: number;
+  source: 'polymarket:ws';
+}
+
 const DASHBOARD_NAMESPACE = '/dashboard';
 const HEARTBEAT_EVENT = 'heartbeat:status';
 const BTC_PRICE_EVENT = 'btc:price';
@@ -83,6 +107,7 @@ const SIGNAL_EXECUTED_EVENT = 'signal:executed';
 const POSITION_UPDATE_EVENT = 'position:update';
 const POSITION_EARLY_EXIT_EVENT = 'position:early_exit';
 const BOT_LOG_EVENT = 'bot:log';
+const MARKET_ORDERBOOK_EVENT = 'market:orderbook';
 const POSITION_EARLY_EXIT_CHANNEL = 'position:early_exit';
 
 @Injectable()
@@ -119,6 +144,8 @@ export class DashboardGateway
     private readonly prismaService: PrismaService,
     private readonly heartbeatService: HeartbeatService,
     private readonly binanceWsService: BinanceWsService,
+    private readonly polyStreamService: PolyStreamService,
+    private readonly polymarketWsService: PolymarketWsService,
     private readonly redisService: RedisService,
   ) {}
 
@@ -149,6 +176,7 @@ export class DashboardGateway
 
     this.latencyInterval = setInterval(() => {
       void this.broadcastLatencyUpdate();
+      this.broadcastMarketOrderbook();
     }, 2000);
   }
 
@@ -270,6 +298,26 @@ export class DashboardGateway
     this.server.to(room).emit(POSITION_EARLY_EXIT_EVENT, payload);
   }
 
+  emitMarketOrderbook(payload: MarketOrderbookPayload): void {
+    this.server.emit(MARKET_ORDERBOOK_EVENT, payload);
+  }
+
+  @SubscribeMessage('market:rollover:request')
+  async handleMarketRolloverRequest(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { marketId?: string; marketKey?: string } | undefined,
+  ): Promise<{ ok: true }> {
+    const accountId = (client.data as Partial<DashboardSocketData> | undefined)?.accountId;
+    const marketId = payload?.marketId ?? 'unknown';
+    const marketKey = payload?.marketKey ?? 'unknown';
+
+    await this.polyStreamService.forceSync(
+      `socket_request account=${accountId ?? 'unknown'} marketKey=${marketKey} marketId=${marketId}`,
+    );
+
+    return { ok: true };
+  }
+
   emitLatencyUpdate(payload: {
     lagCurrentMs: number;
     lagViable: boolean;
@@ -388,6 +436,87 @@ export class DashboardGateway
         `Falha ao emitir latency:update: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
+
+  private broadcastMarketOrderbook(): void {
+    const wsStatus = this.polymarketWsService.getStatus();
+    const assetIds = wsStatus.subscribedAssetIds;
+    const currentMarket = this.polyStreamService.getStatus();
+    const marketId = currentMarket.currentMarketId ?? 'unknown';
+    const marketKey = 'btc-updown-5m';
+    const strategyId = 'btc5min';
+    const isActive = Boolean(currentMarket.currentMarketId);
+    const marketStartAt = currentMarket.currentMarketStartAt;
+    const marketEndAt = currentMarket.currentMarketEndAt;
+    const marketEndMs = marketEndAt ? Date.parse(marketEndAt) : Number.NaN;
+    const secondsRemaining = Number.isFinite(marketEndMs)
+      ? Math.max(0, Math.floor((marketEndMs - Date.now()) / 1000))
+      : 0;
+
+    for (const assetId of assetIds) {
+      const bestBidAskSnapshot = this.polymarketWsService.getBestBidAskSnapshot(assetId);
+      const depthSnapshot = this.polymarketWsService.getOrderBookSnapshot(assetId);
+
+      const fallbackBestBid = depthSnapshot?.bids?.[0]?.price;
+      const fallbackBestAsk = depthSnapshot?.asks?.[0]?.price;
+
+      const bestBidRaw = bestBidAskSnapshot?.bestBid ?? fallbackBestBid;
+      const bestAskRaw = bestBidAskSnapshot?.bestAsk ?? fallbackBestAsk;
+
+      if (!bestBidRaw || !bestAskRaw) {
+        continue;
+      }
+
+      const spreadRaw =
+        bestBidAskSnapshot?.spread ??
+        String(this.parseNumberLike(bestAskRaw, 0) - this.parseNumberLike(bestBidRaw, 0));
+
+      const bestBid = this.parseNumberLike(bestBidRaw, Number.NaN);
+      const bestAsk = this.parseNumberLike(bestAskRaw, Number.NaN);
+      const midpoint =
+        Number.isFinite(bestBid) && Number.isFinite(bestAsk)
+          ? (bestBid + bestAsk) / 2
+          : Number.NaN;
+
+      const bidDepthTop5 = this.sumDepthTop5(depthSnapshot?.bids ?? []);
+      const askDepthTop5 = this.sumDepthTop5(depthSnapshot?.asks ?? []);
+      const imbalancePct = this.calculateImbalancePct(bidDepthTop5, askDepthTop5);
+
+      this.emitMarketOrderbook({
+        strategyId,
+        marketKey,
+        marketId,
+        isActive,
+        marketStartAt,
+        marketEndAt,
+        secondsRemaining,
+        tokenId: assetId,
+        bestBid: bestBidRaw,
+        bestAsk: bestAskRaw,
+        spread: spreadRaw,
+        midpoint: Number.isFinite(midpoint) ? midpoint : 0,
+        bidDepthTop5,
+        askDepthTop5,
+        imbalancePct,
+        timestamp: Date.now(),
+        source: 'polymarket:ws',
+      });
+    }
+  }
+
+  private sumDepthTop5(levels: ReadonlyArray<{ size: string }>): number {
+    return levels
+      .slice(0, 5)
+      .reduce((total, level) => total + this.parseNumberLike(level.size, 0), 0);
+  }
+
+  private calculateImbalancePct(bidDepthTop5: number, askDepthTop5: number): number {
+    const denominator = bidDepthTop5 + askDepthTop5;
+    if (!Number.isFinite(denominator) || denominator <= 0) {
+      return 0;
+    }
+
+    return ((bidDepthTop5 - askDepthTop5) / denominator) * 100;
   }
 
   private parseJsonObject(value: string | null): Record<string, unknown> | null {

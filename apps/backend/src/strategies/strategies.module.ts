@@ -12,6 +12,8 @@ import { ExitConfigService } from './btc5min/exit-config.service';
 import { ExitConfigController } from './btc5min/exit-config.controller';
 import { ExitManagerService } from './btc5min/exit-manager.service';
 import { SignalBusService } from './signal-bus.service';
+import { StrategyConfigController } from './strategy-config.controller';
+import { StrategyConfigService } from './strategy-config.service';
 
 @Module({
   imports: [
@@ -29,8 +31,9 @@ import { SignalBusService } from './signal-bus.service';
     OracleTrackerService,
     ExitConfigService,
     ExitManagerService,
+    StrategyConfigService,
   ],
-  controllers: [ExitConfigController],
+  controllers: [ExitConfigController, StrategyConfigController],
   exports: [
     SignalBusService,
     Btc5minAnalyzer,
@@ -39,6 +42,7 @@ import { SignalBusService } from './signal-bus.service';
     OracleTrackerService,
     ExitConfigService,
     ExitManagerService,
+    StrategyConfigService,
   ],
 })
 export class StrategiesModule {}

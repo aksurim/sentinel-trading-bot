@@ -6,6 +6,7 @@ import { useBotStore } from '@/store/botStore';
 import { useBtcStore } from '@/store/btcStore';
 import { useLatencyStore } from '@/store/latencyStore';
 import { useLogStore } from '@/store/logStore';
+import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { usePositionStore } from '@/store/positionStore';
 import { useSignalStore } from '@/store/signalStore';
 import { useDataFreshnessStore } from '@/store/dataFreshnessStore';
@@ -85,6 +86,26 @@ interface HeartbeatStatusPayload {
   lastSentAt?: number;
 }
 
+interface MarketOrderbookPayload {
+  strategyId: string;
+  marketKey: string;
+  marketId: string;
+  isActive: boolean;
+  marketStartAt: string | null;
+  marketEndAt: string | null;
+  secondsRemaining: number;
+  tokenId: string;
+  bestBid: string;
+  bestAsk: string;
+  spread: string;
+  midpoint: number;
+  bidDepthTop5: number;
+  askDepthTop5: number;
+  imbalancePct: number;
+  timestamp: number;
+  source: 'polymarket:ws';
+}
+
 interface UseSocketParams {
   backendUrl: string;
   token?: string;
@@ -124,6 +145,8 @@ export function useSocket(params: UseSocketParams): void {
   const updateLagData = useLatencyStore((state) => state.updateLagData);
   const addLagHistory = useLatencyStore((state) => state.addLagHistory);
   const addLog = useLogStore((state) => state.addLog);
+  const upsertOrderbookEntry = useMarketOrderbookStore((state) => state.upsertEntry);
+  const pruneForActiveMarket = useMarketOrderbookStore((state) => state.pruneForActiveMarket);
   const addPosition = usePositionStore((state) => state.addPosition);
   const updatePosition = usePositionStore((state) => state.updatePosition);
   const closePosition = usePositionStore((state) => state.closePosition);
@@ -133,6 +156,7 @@ export function useSocket(params: UseSocketParams): void {
   const lastCandleBucketRef = useRef<number | null>(null);
   const logBufferRef = useRef<BotLogPayload[]>([]);
   const logFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRolloverRequestRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     if (!params.token || !params.accountId) {
@@ -157,6 +181,7 @@ export function useSocket(params: UseSocketParams): void {
       registerSource('signal:new', 'Sinais', 60000);
       registerSource('signal:stream', 'Fluxo de Sinais', 15000);
       registerSource('bot:logs', 'Logs do Bot', 10000);
+      registerSource('market:orderbook', 'Orderbook Polymarket', 5000);
     };
 
     const onDisconnect = (): void => {
@@ -295,6 +320,7 @@ export function useSocket(params: UseSocketParams): void {
       if (payload.status === 'OPEN') {
         addPosition({
           id: payload.positionId,
+          accountId: payload.accountId,
           marketName: payload.marketId,
           marketSlug: payload.marketId,
           side: normalizedSide,
@@ -348,6 +374,51 @@ export function useSocket(params: UseSocketParams): void {
       updateSourceTimestamp('signal:stream');
     };
 
+    const onMarketOrderbook = (payload: MarketOrderbookPayload): void => {
+      const bestBid = Number.parseFloat(payload.bestBid);
+      const bestAsk = Number.parseFloat(payload.bestAsk);
+      const spread = Number.parseFloat(payload.spread);
+
+      // Remove imediatamente snapshots do mercado anterior para este strategy/marketKey.
+      pruneForActiveMarket(payload.strategyId, payload.marketKey, payload.marketId);
+
+      upsertOrderbookEntry({
+        strategyId: payload.strategyId,
+        marketKey: payload.marketKey,
+        marketId: payload.marketId,
+        isActive: payload.isActive,
+        marketStartAt: payload.marketStartAt,
+        marketEndAt: payload.marketEndAt,
+        secondsRemaining: payload.secondsRemaining,
+        tokenId: payload.tokenId,
+        bestBid: Number.isFinite(bestBid) ? bestBid : 0,
+        bestAsk: Number.isFinite(bestAsk) ? bestAsk : 0,
+        spread: Number.isFinite(spread) ? spread : 0,
+        midpoint: Number.isFinite(payload.midpoint) ? payload.midpoint : 0,
+        bidDepthTop5: Number.isFinite(payload.bidDepthTop5) ? payload.bidDepthTop5 : 0,
+        askDepthTop5: Number.isFinite(payload.askDepthTop5) ? payload.askDepthTop5 : 0,
+        imbalancePct: Number.isFinite(payload.imbalancePct) ? payload.imbalancePct : 0,
+        source: payload.source,
+        updatedAt: payload.timestamp || Date.now(),
+      });
+
+      if (payload.isActive && payload.secondsRemaining <= 0) {
+        const requestKey = `${payload.marketKey}:${payload.marketId}`;
+        const now = Date.now();
+        const lastRequestAt = lastRolloverRequestRef.current[requestKey] ?? 0;
+
+        if (now - lastRequestAt > 5000) {
+          lastRolloverRequestRef.current[requestKey] = now;
+          socket.emit('market:rollover:request', {
+            marketId: payload.marketId,
+            marketKey: payload.marketKey,
+          });
+        }
+      }
+
+      updateSourceTimestamp('market:orderbook', payload.timestamp);
+    };
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
@@ -359,6 +430,7 @@ export function useSocket(params: UseSocketParams): void {
     socket.on('position:update', onPositionUpdate);
     socket.on('position:early_exit', onPositionEarlyExit);
     socket.on('latency:update', onLatencyUpdate);
+    socket.on('market:orderbook', onMarketOrderbook);
 
     socket.connect();
 
@@ -374,6 +446,7 @@ export function useSocket(params: UseSocketParams): void {
       socket.off('position:update', onPositionUpdate);
       socket.off('position:early_exit', onPositionEarlyExit);
       socket.off('latency:update', onLatencyUpdate);
+      socket.off('market:orderbook', onMarketOrderbook);
       if (logFlushTimerRef.current) {
         clearTimeout(logFlushTimerRef.current);
         logFlushTimerRef.current = null;
@@ -391,6 +464,8 @@ export function useSocket(params: UseSocketParams): void {
     updateLagData,
     addLagHistory,
     addLog,
+    upsertOrderbookEntry,
+    pruneForActiveMarket,
     addPosition,
     updatePosition,
     closePosition,

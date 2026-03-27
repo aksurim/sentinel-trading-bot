@@ -28,12 +28,27 @@ model Account {
 }
 
 model AccountStrategy {
-  id         String  @id @default(cuid())
-  accountId  String
-  strategyId String
-  isEnabled  Boolean @default(false)
-  config     Json
-  account    Account @relation(fields: [accountId], references: [id])
+  id                     String   @id @default(cuid())
+  accountId              String
+  strategyId             String
+  marketKey              String?
+  isEnabled              Boolean  @default(false)
+  minConfidence          Float?
+  maxPositionUsdc        Float?
+  maxDailyLossUsdc       Float?
+  maxOpenPositions       Int?
+  arbMinProfitPct        Float?
+  exitStopGainPrice      Float?
+  exitStopGainDelta      Float?
+  exitStopLossDelta      Float?
+  exitBtcReversalPct     Float?
+  exitMinSecondsRemaining Int?
+  config                 Json     @default("{}")
+  extraConfig            Json?
+  account                Account  @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, strategyId])
+  @@index([accountId, strategyId, marketKey])
 }
 
 model Position {

@@ -7,7 +7,7 @@
  * Permite que o usuário customize valores em tempo real
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useExitConfig } from '@/hooks/useExitConfig';
 import { DEFAULT_EXIT_CONFIG, ExitConfigFormData } from '@/types/exit-config';
 import { Card } from '@/components/ui/card';
@@ -28,8 +28,11 @@ export function ExitConfigPanel({ accountId }: ExitConfigPanelProps) {
   );
   const [isDirty, setIsDirty] = useState(false);
 
-  // Sincronizar formData quando config carrega
-  if (config && JSON.stringify(formData) === JSON.stringify(DEFAULT_EXIT_CONFIG)) {
+  useEffect(() => {
+    if (!config || isDirty) {
+      return;
+    }
+
     setFormData({
       stopGainTokenPrice: config.stopGainTokenPrice,
       stopGainPerShare: config.stopGainPerShare,
@@ -37,10 +40,12 @@ export function ExitConfigPanel({ accountId }: ExitConfigPanelProps) {
       stopLossPerShare: config.stopLossPerShare,
       minTimeBeforeExit: config.minTimeBeforeExit,
     });
-  }
+  }, [config, isDirty]);
 
   const handleInputChange = (field: keyof ExitConfigFormData, value: string) => {
-    const numValue = parseFloat(value) || 0;
+    const normalizedValue = value.replace(',', '.');
+    const parsed = Number.parseFloat(normalizedValue);
+    const numValue = Number.isFinite(parsed) ? parsed : 0;
     setFormData((prev) => ({
       ...prev,
       [field]: numValue,
@@ -49,8 +54,11 @@ export function ExitConfigPanel({ accountId }: ExitConfigPanelProps) {
   };
 
   const handleSave = () => {
-    updateConfig(formData);
-    setIsDirty(false);
+    updateConfig(formData, {
+      onSuccess: () => {
+        setIsDirty(false);
+      },
+    });
   };
 
   const handleReset = () => {

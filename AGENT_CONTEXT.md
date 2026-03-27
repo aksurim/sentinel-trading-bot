@@ -129,6 +129,26 @@ Novas chaves Redis críticas:
   lag:current, lag:viable → usadas pelo Sinal 1 do Analyzer
   oracle:estimated_price  → usada pelo Sinal 1 para oracleBonus
 
+## EVOLUÇÃO MULTI-MERCADO — DIRETRIZ APROVADA
+
+Estado atual:
+- Mercado principal em produção parcial: **BTC 5min**.
+
+Evolução aprovada (controlada):
+1. Primeiro estabilizar `BTC 5min`.
+2. Depois habilitar `BTC 15min` por feature flag.
+3. Só então habilitar terceiro mercado.
+
+Limites operacionais para esta fase:
+- Máximo de **3 mercados simultâneos por conta**.
+- Configuração sempre por `accountId + strategyId` (com `marketKey` opcional nesta fase).
+- Um mercado não pode sobrescrever parâmetros do outro.
+
+Regra de implementação para o agente:
+- Não implementar multi-mercado "de uma vez".
+- Quebrar em etapas no `CHECK_LIST.md` e concluir item por item.
+- Registrar decisões e evidências no `CHANGE_LOG.md` ao final de cada etapa.
+
 ---
 
 ## DEPLOY: RAILWAY (sem Docker, sem terminal)
@@ -144,6 +164,23 @@ Novas chaves Redis críticas:
 ## FASE ATUAL
 
 Consultar CHECK_LIST.md → iniciar pelo primeiro item não marcado com [x].
+
+Gate operacional vigente (NORTE_ARQUITETURAL):
+1. Executar primeiro `5.14` (correções críticas no Executor/DRY_RUN/auditoria).
+2. Depois executar `5.15` (visibilidade de orderbook Polymarket no frontend).
+3. Só então desbloquear `5.2.15` com `DRY_RUN=false`.
+
+Alerta operacional atual (2026-03-25):
+- Em rollover do BTC 5min, orderbook pode ficar estático se a troca de token/mercado não ocorrer automaticamente.
+- Regra obrigatória: não depender de restart do backend para atualizar mercado ativo.
+- Regra de UI: card de orderbook deve aparecer apenas para estratégia/marketKey ativos na configuração.
+- Regra de integridade: snapshots de mercados antigos devem ser descartados ao trocar mercado/conta.
+- Regra temporal: cronômetro e janela do contrato no card devem seguir horário ET (`America/New_York`).
+- Regra de observabilidade: card deve mostrar métrica de pressão bid/ask top-5 (`imbalancePct`, "quebra de braço").
+- Regra de layout: TopBar deve priorizar ET e opcionalmente mostrar UTC secundário.
+
+Regra adicional desta etapa:
+- Em caso de dúvida de fonte de preço/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.
 
 ---
 AGENT_CONTEXT.md versão 2.0 — Sentinel Trading Bot — 2026-03-21

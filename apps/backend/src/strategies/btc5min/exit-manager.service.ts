@@ -2,11 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
-import { ExitConfigService } from './exit-config.service';
 import { RedisService } from '../../redis/redis.service';
 import { ClobService } from '../../polymarket/clob.service';
 import { RiskService } from '../../executor/risk.service';
 import { PolymarketWsService } from '../../polymarket/websocket.service';
+import { StrategyConfigService } from '../strategy-config.service';
 import { Position } from '@prisma/client';
 import { OrderType } from '@polymarket/clob-client';
 
@@ -49,7 +49,7 @@ export class ExitManagerService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly exitConfigService: ExitConfigService,
+    private readonly strategyConfigService: StrategyConfigService,
     private readonly redis: RedisService,
     private readonly clobService: ClobService,
     private readonly riskService: RiskService,
@@ -81,8 +81,20 @@ export class ExitManagerService {
    */
   private async evaluatePosition(position: Position): Promise<void> {
     try {
-      // 1. Obter configuração de saída
-      const config = await this.exitConfigService.getConfig(position.accountId);
+      // 1. Obter configuração efetiva da estratégia BTC 5min
+      const strategyConfig = await this.strategyConfigService.getEffectiveConfig(
+        position.accountId,
+        'btc5min',
+        'btc-updown-5m',
+      );
+
+      const config = {
+        stopGainTokenPrice: strategyConfig.exitStopGainPrice,
+        stopGainPerShare: strategyConfig.exitStopGainDelta,
+        stopLossBtcReversion: strategyConfig.exitBtcReversalPct,
+        stopLossPerShare: strategyConfig.exitStopLossDelta,
+        minTimeBeforeExit: strategyConfig.exitMinSecondsRemaining,
+      };
 
       // 2. Regra obrigatoria: nao sair se restarem < minTimeBeforeExit segundos.
       const timeRemainingSeconds = this.getEstimatedTimeRemainingSeconds(position);

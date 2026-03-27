@@ -20,6 +20,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useDashboardContextStore } from '@/store/dashboardContextStore';
 import { usePositionStore } from '@/store/positionStore';
 import { ChevronUp, ChevronDown, AlertCircle } from 'lucide-react';
 
@@ -36,6 +37,7 @@ interface FilterState {
 
 export const PositionsHistoryTable: React.FC = () => {
   const { closedPositions } = usePositionStore();
+  const selectedAccountId = useDashboardContextStore((state) => state.selectedAccountId);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sortColumn, setSortColumn] = useState<SortColumn>('date');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
@@ -72,13 +74,14 @@ export const PositionsHistoryTable: React.FC = () => {
     const periodLimit = getPeriodLimit(filters.period, nowMs);
 
     return closedPositions.filter((pos) => {
+      const passesAccount = !selectedAccountId || pos.accountId === selectedAccountId;
       const passesDate = !periodLimit || (pos.lastUpdate || 0) >= periodLimit;
       const passesSide = filters.side === 'all' || pos.side === filters.side;
       // const passesStrategy = filters.strategy === 'all' || pos.strategy === filters.strategy;
 
-      return passesDate && passesSide;
+      return passesAccount && passesDate && passesSide;
     });
-  }, [closedPositions, filters, nowMs]);
+  }, [closedPositions, filters, nowMs, selectedAccountId]);
 
   // Ordenar posições
   const sortedPositions = useMemo(() => {
@@ -294,7 +297,10 @@ export const PositionsHistoryTable: React.FC = () => {
           </div>
           <div className="flex items-center gap-2 text-sm text-slate-500">
             <AlertCircle size={16} />
-            <span>{sortedPositions.length} posições fechadas</span>
+            <span>
+              {sortedPositions.length} posições fechadas
+              {selectedAccountId ? ` (conta ${selectedAccountId.slice(0, 8)}...)` : ''}
+            </span>
           </div>
         </div>
       )}

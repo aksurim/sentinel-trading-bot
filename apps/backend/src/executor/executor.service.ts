@@ -1,10 +1,13 @@
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { OrderType } from '@polymarket/clob-client';
+import { Prisma } from '@prisma/client';
+import { DashboardGateway } from '../dashboard/dashboard.gateway';
 import { PrismaService } from '../database/prisma.service';
 import { ClobService } from '../polymarket/clob.service';
+import { PolymarketWsService } from '../polymarket/websocket.service';
 import { SignalBusService } from '../strategies/signal-bus.service';
 import { RiskService } from './risk.service';
-import { DashboardGateway } from '../dashboard/dashboard.gateway';
 
 /**
  * Interface mínima de TradingSignal
@@ -16,9 +19,14 @@ interface TradingSignal {
   marketId: string;
   tokenId: string;
   side: 'BUY_YES' | 'BUY_NO';
-  strength: number;
-  expiresAt: number;
+  direction?: 'BUY_YES' | 'BUY_NO' | 'UP' | 'DOWN' | 'SKIP';
+  confidence?: number;
   suggestedSize?: number;
+  suggestedPrice?: number;
+  orderType?: 'FOK' | 'GTC' | 'FAK';
+  metadata?: Record<string, unknown>;
+  expiresAt: number;
+  createdAt?: number;
   [key: string]: unknown;
 }
 
@@ -41,34 +49,35 @@ interface TradingSignal {
  */
 @Injectable()
 export class ExecutorService implements OnModuleInit, OnModuleDestroy {
+  private static readonly USDC_BASE_UNITS = 1_000_000;
+
   private readonly logger = new Logger('ExecutorService');
   private unsubscribeBroadcast: (() => void) | null = null;
-  private dryRunMode: boolean = false;
+  private dryRunMode = false;
 
   constructor(
     private readonly configService: ConfigService,
     private readonly prismaService: PrismaService,
     private readonly clobService: ClobService,
+    private readonly polymarketWsService: PolymarketWsService,
     private readonly signalBusService: SignalBusService,
     private readonly riskService: RiskService,
-    private readonly dashboardGateway: DashboardGateway
+    private readonly dashboardGateway: DashboardGateway,
   ) {
     this.dryRunMode = this.configService.get<boolean>('executor.dryRun', false);
   }
 
   onModuleInit() {
-    this.logger.log(
-      `ExecutorService inicializado (DRY_RUN=${this.dryRunMode})`
-    );
+    this.logger.log(`ExecutorService inicializado (DRY_RUN=${this.dryRunMode})`);
 
     // Subscrever ao broadcast do SignalBus para TODOS os sinais
-    this.unsubscribeBroadcast = this.signalBusService.subscribeBroadcast(
-      (signal: TradingSignal) => {
-        this.handleSignal(signal).catch((error) => {
-          this.logger.error(`Erro ao processar sinal ${signal.id}: ${error.message}`);
-        });
-      }
-    );
+    this.unsubscribeBroadcast = this.signalBusService.subscribeBroadcast((signal: TradingSignal) => {
+      this.handleSignal(signal).catch((error: unknown) => {
+        this.logger.error(
+          `Erro ao processar sinal ${signal.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    });
   }
 
   onModuleDestroy() {
@@ -83,8 +92,7 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
    */
   private async handleSignal(signal: TradingSignal): Promise<void> {
     this.logger.debug(
-      `[${signal.accountId}] Processando sinal: ${signal.strategyId} | ` +
-      `Mercado: ${signal.marketId}`
+      `[${signal.accountId}] Processando sinal: ${signal.strategyId} | Mercado: ${signal.marketId}`,
     );
 
     // PASSO 1: Validar sinal
@@ -92,7 +100,7 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
 
     if (!validation.approved) {
       // Sinal rejeitado
-      await this.handleRejectedSignal(signal, validation.reason!);
+      await this.handleRejectedSignal(signal, validation.reason ?? 'Sinal rejeitado sem motivo.');
       return;
     }
 
@@ -103,26 +111,21 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
   /**
    * Rejeitar sinal e emitir evento
    */
-  private async handleRejectedSignal(
-    signal: TradingSignal,
-    reason: string
-  ): Promise<void> {
-    this.logger.warn(
-      `[${signal.accountId}] Sinal REJEITADO: ${reason}`
-    );
+  private async handleRejectedSignal(signal: TradingSignal, reason: string): Promise<void> {
+    this.logger.warn(`[${signal.accountId}] Sinal REJEITADO: ${reason}`);
 
     // Registrar em BotLog
     await this.prismaService.botLog.create({
       data: {
         accountId: signal.accountId,
         level: 'WARN',
-        message: `Sinal rejeitado pelo RiskService`,
+        message: 'Sinal rejeitado pelo RiskService',
         metadata: {
           signalId: signal.id,
           strategyId: signal.strategyId,
           marketId: signal.marketId,
           reason,
-        } as any,
+        },
       },
     });
 
@@ -138,21 +141,31 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
    * Executar sinal aprovado (criar ordem)
    */
   private async executeSignal(signal: TradingSignal): Promise<void> {
-    const suggestedSize = signal.suggestedSize || 1; // 1 USDC padrão
+    const suggestedSize = this.resolveSuggestedSize(signal);
+    const suggestedPrice = await this.resolveSuggestedPrice(signal);
+    const feeRateBps = await this.clobService.getFeeRate(signal.tokenId);
+    const orderbookSnapshot = this.getOrderbookSnapshot(signal.tokenId);
 
     try {
       // DRY_RUN mode: apenas log, sem executar ordem real
       if (this.dryRunMode) {
-        this.logger.log(
-          `[DRY_RUN] ${signal.accountId} | ` +
-          `${signal.strategyId} | ${signal.side} ${signal.tokenId} | ` +
-          `Size: $${suggestedSize.toFixed(2)}`
-        );
+        await this.logDryRunDecision(signal, {
+          suggestedPrice,
+          suggestedSize,
+          feeRateBps,
+          orderbookSnapshot,
+        });
 
         // Ainda assim emitir evento (para UI não ficar em silêncio)
         this.dashboardGateway.emitSignalNew({
           accountId: signal.accountId,
-          signal: { ...signal, dryRun: true },
+          signal: {
+            ...signal,
+            dryRun: true,
+            midpointAtDecision: suggestedPrice,
+            feeRateBps,
+            priceSource: 'polymarket:midpoint',
+          },
           timestamp: Date.now(),
         });
 
@@ -161,22 +174,19 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
 
       // MODO REAL: Criar ordem via ClobService
       this.logger.log(
-        `[${signal.accountId}] Executando ordem: ${signal.side} ` +
-        `Token ${signal.tokenId} | Size: $${suggestedSize.toFixed(2)}`
+        `[${signal.accountId}] Executando ordem @${suggestedPrice.toFixed(4)} ` +
+          `(${signal.side} ${signal.tokenId}) size=$${suggestedSize.toFixed(2)} source=polymarket:midpoint`,
       );
 
       // Usar ClobService que já gerencia o cliente CLOB
-      const orderResult = await this.clobService.placeOrder(
-        signal.accountId,
-        {
-          tokenId: signal.tokenId,
-          side: signal.side === 'BUY_YES' ? 'BUY' : 'SELL',
-          price: 0.5, // Preço de execução (50 centavos como padrão)
-          amount: suggestedSize, // Tamanho em USDC (number)
-          requiredAmount: suggestedSize.toString(), // Montante mínimo (string)
-          orderType: 'FOK' as any, // Fill or Kill
-        }
-      );
+      const orderResult = await this.clobService.placeOrder(signal.accountId, {
+        tokenId: signal.tokenId,
+        side: 'BUY',
+        price: suggestedPrice,
+        amount: suggestedSize,
+        requiredAmount: this.toBaseUnitsString(suggestedSize),
+        orderType: this.resolveOrderType(signal.orderType),
+      });
 
       // Verificar se ordem foi criada
       if (!orderResult || !orderResult.orderId) {
@@ -184,43 +194,40 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      const orderId = orderResult.orderId;
-      const feeBps = 0; // Será calculado pelo ClobService
+      const now = Date.now();
+      const entryLagMs = this.calculateEntryLagMs(signal.createdAt, now);
+      const positionSide = signal.side;
+      const tradeSignal = signal as unknown as Prisma.InputJsonValue;
 
-      // Ordem foi executada - registrar no banco
-      // Criar Trade record
-      const trade = await this.prismaService.trade.create({
-        data: {
-          accountId: signal.accountId,
-          positionId: '', // Será preenchido após criar Position
-          orderId: orderId,
-          strategyId: signal.strategyId,
-          entryPrice: new (require('decimal.js'))('0.5'), // Preço de execução
-          size: new (require('decimal.js'))(suggestedSize.toString()),
-          fee: new (require('decimal.js'))(feeBps.toString()),
-          status: 'EXECUTED',
-          signal: signal as any,
-        },
-      });
+      const result = await this.prismaService.$transaction(async (tx) => {
+        const position = await tx.position.create({
+          data: {
+            accountId: signal.accountId,
+            marketId: signal.marketId,
+            tokenId: signal.tokenId,
+            side: positionSide,
+            entryPrice: new Prisma.Decimal(suggestedPrice.toString()),
+            size: new Prisma.Decimal(suggestedSize.toString()),
+            status: 'OPEN',
+            entryLagMs,
+          },
+        });
 
-      // Criar Position record
-      const position = await this.prismaService.position.create({
-        data: {
-          accountId: signal.accountId,
-          marketId: signal.marketId,
-          tokenId: signal.tokenId,
-          side: signal.side,
-          entryPrice: new (require('decimal.js'))('0.5'),
-          size: new (require('decimal.js'))(suggestedSize.toString()),
-          status: 'OPEN',
-          entryLagMs: Math.floor(Date.now() - signal.expiresAt + 300000), // Aproximado
-        },
-      });
+        const trade = await tx.trade.create({
+          data: {
+            accountId: signal.accountId,
+            positionId: position.id,
+            orderId: orderResult.orderId,
+            strategyId: signal.strategyId,
+            signal: tradeSignal,
+            entryPrice: new Prisma.Decimal(suggestedPrice.toString()),
+            size: new Prisma.Decimal(suggestedSize.toString()),
+            fee: new Prisma.Decimal(feeRateBps.toString()),
+            status: 'EXECUTED',
+          },
+        });
 
-      // Atualizar Trade com positionId
-      await this.prismaService.trade.update({
-        where: { id: trade.id },
-        data: { positionId: position.id },
+        return { position, trade };
       });
 
       // Registrar em BotLog
@@ -228,81 +235,187 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
         data: {
           accountId: signal.accountId,
           level: 'INFO',
-          message: `Ordem executada com sucesso`,
+          message: 'Ordem executada com sucesso',
           metadata: {
             signalId: signal.id,
-            tradeId: trade.id,
-            positionId: position.id,
-            orderId: orderId,
-            size: suggestedSize,
-            fee: feeBps,
-          } as any,
+            tradeId: result.trade.id,
+            positionId: result.position.id,
+            orderId: orderResult.orderId,
+            midpointAtDecision: suggestedPrice,
+            priceSource: 'polymarket:midpoint',
+            feeRateBps,
+            entryLagMs,
+            orderbookSnapshot,
+          },
         },
       });
 
       // Emitir evento Socket.io
       this.dashboardGateway.emitSignalExecuted({
         accountId: signal.accountId,
-        orderId: orderId,
-        positionId: position.id,
+        orderId: orderResult.orderId,
+        positionId: result.position.id,
         strategyId: signal.strategyId,
         status: 'EXECUTED',
-        signal: signal as any,
-        executedAt: new Date().toISOString(),
+        signal,
+        executedAt: new Date(now).toISOString(),
       });
 
       this.logger.log(
-        `✅ [${signal.accountId}] Ordem executada: ${orderId} | ` +
-        `Position: ${position.id}`
+        `✅ [${signal.accountId}] Ordem executada: ${orderResult.orderId} | Position: ${result.position.id}`,
       );
-    } catch (error) {
-      await this.handleOrderError(signal, String(error));
+    } catch (error: unknown) {
+      await this.handleOrderError(signal, error instanceof Error ? error.message : String(error));
     }
   }
 
-  /**
-   * Tratar erro na execução da ordem
-   */
-  private async handleOrderError(
+  private async logDryRunDecision(
     signal: TradingSignal,
-    error: string
+    context: {
+      suggestedPrice: number;
+      suggestedSize: number;
+      feeRateBps: number;
+      orderbookSnapshot: Record<string, string> | null;
+    },
   ): Promise<void> {
-    this.logger.error(
-      `[${signal.accountId}] Erro ao executar ordem: ${error}`
+    const feeEstimatedPct = (context.feeRateBps / 10_000) * 100;
+    const expectedGrossPnlPct =
+      context.suggestedPrice > 0
+        ? ((1 - context.suggestedPrice) / context.suggestedPrice) * 100
+        : 0;
+    const expectedNetPnlPct = expectedGrossPnlPct - feeEstimatedPct;
+
+    this.logger.log(
+      `[DRY_RUN] ${signal.accountId} | ${signal.strategyId} | ${signal.side} ${signal.tokenId} | ` +
+        `price=${context.suggestedPrice.toFixed(4)} source=polymarket:midpoint size=$${context.suggestedSize.toFixed(2)}`,
     );
 
     await this.prismaService.botLog.create({
       data: {
         accountId: signal.accountId,
-        level: 'ERROR',
-        message: `Falha ao executar ordem`,
+        level: 'TRADE',
+        message: `[DRY_RUN] Sinal ${signal.id} simulado sem envio de ordem`,
         metadata: {
           signalId: signal.id,
-          error,
-        } as any,
+          decisionTraceId: signal.id,
+          strategyId: signal.strategyId,
+          marketId: signal.marketId,
+          tokenId: signal.tokenId,
+          direction: signal.direction ?? signal.side,
+          confidence: signal.confidence ?? null,
+          priceSource: 'polymarket:midpoint',
+          midpointAtDecision: context.suggestedPrice,
+          feeRateBps: context.feeRateBps,
+          feeEstimatedPct,
+          expectedNetPnlPct,
+          orderbookSnapshot: context.orderbookSnapshot,
+          isDryRun: true,
+          timestamp: Date.now(),
+        },
+      },
+    });
+  }
+
+  /**
+   * Tratar erro na execução da ordem
+   */
+  private async handleOrderError(signal: TradingSignal, errorMessage: string): Promise<void> {
+    this.logger.error(`[${signal.accountId}] Erro ao executar ordem: ${errorMessage}`);
+
+    await this.prismaService.botLog.create({
+      data: {
+        accountId: signal.accountId,
+        level: 'ERROR',
+        message: 'Falha ao executar ordem',
+        metadata: {
+          signalId: signal.id,
+          error: errorMessage,
+        },
       },
     });
 
     this.dashboardGateway.emitSignalNew({
       accountId: signal.accountId,
-      signal: { ...signal, error, failed: true },
+      signal: { ...signal, error: errorMessage, failed: true },
       timestamp: Date.now(),
     });
   }
+
+  private resolveSuggestedSize(signal: TradingSignal): number {
+    if (typeof signal.suggestedSize === 'number' && Number.isFinite(signal.suggestedSize) && signal.suggestedSize > 0) {
+      return signal.suggestedSize;
+    }
+
+    return 1;
+  }
+
+  private async resolveSuggestedPrice(signal: TradingSignal): Promise<number> {
+    if (typeof signal.suggestedPrice === 'number' && Number.isFinite(signal.suggestedPrice)) {
+      return this.clampPrice(signal.suggestedPrice);
+    }
+
+    const midpoint = await this.clobService.getMidpoint(signal.tokenId);
+    return this.clampPrice(midpoint);
+  }
+
+  private clampPrice(value: number): number {
+    if (!Number.isFinite(value)) {
+      return 0.5;
+    }
+
+    if (value < 0.01) {
+      return 0.01;
+    }
+
+    if (value > 0.99) {
+      return 0.99;
+    }
+
+    return value;
+  }
+
+  private toBaseUnitsString(amountUsdc: number): string {
+    const scaled = Math.round(amountUsdc * ExecutorService.USDC_BASE_UNITS);
+    if (!Number.isFinite(scaled) || scaled <= 0) {
+      throw new Error('amount invalido para conversao em base units.');
+    }
+
+    return String(scaled);
+  }
+
+  private calculateEntryLagMs(createdAt: unknown, nowMs: number): number {
+    if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) {
+      return 0;
+    }
+
+    const lag = Math.floor(nowMs - createdAt);
+    return lag > 0 ? lag : 0;
+  }
+
+  private resolveOrderType(orderType: TradingSignal['orderType']): OrderType {
+    if (orderType === 'GTC') {
+      return OrderType.GTC;
+    }
+
+    if (orderType === 'FAK') {
+      return OrderType.FAK;
+    }
+
+    return OrderType.FOK;
+  }
+
+  private getOrderbookSnapshot(tokenId: string): Record<string, string> | null {
+    const snapshot = this.polymarketWsService.getBestBidAskSnapshot(tokenId);
+    if (!snapshot) {
+      return null;
+    }
+
+    return {
+      bestBid: snapshot.bestBid,
+      bestAsk: snapshot.bestAsk,
+      spread: snapshot.spread,
+      timestamp: snapshot.timestamp,
+      source: 'polymarket:ws',
+    };
+  }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

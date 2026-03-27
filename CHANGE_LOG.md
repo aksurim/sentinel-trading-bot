@@ -3,6 +3,453 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-26] — UX Rollover: limpeza do orderbook anterior ao entrar novo mercado
+
+**Tipo:** Correção de Interface Operacional
+
+**Problema:**
+Após rollover, o novo marketId aparecia, mas o orderbook anterior permanecia renderizado abaixo.
+
+**Correção aplicada:**
+- `marketOrderbookStore` ganhou `pruneForActiveMarket(strategyId, marketKey, marketId)`.
+- `useSocket.onMarketOrderbook()` passou a limpar entradas do mercado anterior antes de inserir o payload novo.
+
+**Arquivos alterados:**
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter frontend build` ✅
+
+## [2026-03-26] — Hotfix: `wsConnected=false` no Rollover + bloqueio de book fake 0/1
+
+**Tipo:** Correção Crítica
+
+**Sintoma em produção local:**
+- Log mostrava reconexão forçada no rollover, porém status pós-aplicação permanecia `wsConnected=false`.
+- Frontend exibia book estático com valores artificiais (`bid=0`, `ask=1`, `mid=0.5`).
+
+**Correções aplicadas:**
+- `PolymarketWsService.restartWithSubscription()` agora ativa `isRunning` e sempre chama `connect()`.
+- `DashboardGateway.broadcastMarketOrderbook()` passou a emitir apenas quando há `bestBid/bestAsk` reais (via `best_bid_ask` ou `book`), sem fallback artificial 0/1.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+## [2026-03-26] — Patch 1 aplicado (reconexão forçada no rollover)
+
+**Tipo:** Correção Funcional
+
+**Ação executada:**
+- `PolymarketWsService` recebeu método `restartWithSubscription(assetIds)` para fechar socket atual e reconectar já com novos tokenIds.
+- `PolyStreamService.applyMarketSubscription()` passou a usar reconexão forçada no rollover.
+- Adicionados logs de telemetria:
+  - `[ROLLOVER] Aplicando subscricao ...`
+  - `[WS] Reconexao forcada ...`
+  - `[ROLLOVER] Pos-aplicacao ...`
+
+**Objetivo:**
+Garantir que o `initial_dump` dos novos assets seja recebido no início do novo ciclo e reduzir risco de book congelado no frontend.
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+**Próximo passo:**
+Validar na próxima virada real e coletar logs para decidir se aplica Patch 2 (limpeza/stale frontend) e Patch 3 (watchdog).
+
+## [2026-03-25] — Hotfix Rollover UI: fallback por `book` + correção Gamma 422
+
+**Tipo:** Correção Funcional (Crítica)
+
+**Sintoma reportado:**
+- Backend sincronizava novo mercado, mas frontend permanecia em book stale após virada.
+- Log mostrava erro `Gamma /markets status 422` intermitente.
+
+**Causa técnica provável:**
+- Emissão de `market:orderbook` dependia de `best_bid_ask`; na virada, a Polymarket envia primeiro `book` (initial dump).
+- Query usada em `/markets` com parâmetros não aceitos em alguns cenários.
+
+**Correção aplicada:**
+- `DashboardGateway.broadcastMarketOrderbook()` agora emite por assets subscritos e usa fallback de melhor bid/ask a partir de `orderBookSnapshot` quando `best_bid_ask` não estiver disponível.
+- `PolyStreamService.discoverFromActiveMarkets()` removeu parâmetros que causavam 422, mantendo filtros locais.
+
+**Arquivos alterados:**
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-03-25] — Rollover: Retry Rápido Pós-Expiração + Countdown Real-Time (1s)
+
+**Tipo:** Correção Funcional
+
+**Problema reportado pelo operador:**
+- Em virada de ciclo BTC 5m, próximo mercado nem sempre era retomado imediatamente.
+- Countdown do card atualizava em blocos (cadência de backend), não em tempo real.
+
+**Correções implementadas:**
+- `PolyStreamService` agora agenda retry rápido (`2s`) após expiração quando não há novo mercado descoberto.
+- Retry pós-expiração agora é contínuo até encontrar novo mercado ativo (não apenas uma tentativa).
+- Limpeza de subscrição/estado expirado preservada para evitar card congelado.
+- `MarketOrderbookCard` passou a calcular `secondsRemaining` localmente por `marketEndAt`, com tick de `1s` no frontend.
+- Frontend passou a emitir `market:rollover:request` quando countdown zera (debounce), acionando `forceSync` no backend.
+- Janela temporal no card foi normalizada para evitar exibição invertida (`start > end`) em payload inconsistente.
+- Descoberta de mercado passou a priorizar `Gamma /markets` com `order=end_date&ascending=true`, filtrando mercados operáveis (`acceptingOrders=true`, `enableOrderBook=true`).
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `apps/frontend/src/components/dashboard/MarketOrderbookCard.tsx`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Pendência operacional:**
+- Confirmar em virada real de mercado (sem restart) que a retomada ocorre dentro da janela esperada.
+
+## [2026-03-25] — Pacote ET + Cronômetro de Mercado + Quebra de Braço no Orderbook
+
+**Tipo:** Melhoria Funcional + Observabilidade Operacional
+
+**Entregas implementadas:**
+- Backend (`market:orderbook`) agora inclui contexto temporal e de pressão:
+  - `marketStartAt`, `marketEndAt`, `secondsRemaining`
+  - `bidDepthTop5`, `askDepthTop5`, `imbalancePct`
+- `PolyStreamService` agora expõe início/fim do mercado atual no `getStatus()`.
+- Card de orderbook no frontend agora mostra:
+  - janela ET do contrato,
+  - cronômetro regressivo,
+  - pressão top-5 ("quebra de braço") com barra visual.
+- TopBar migrada para horário operacional ET com UTC secundário.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/components/dashboard/MarketOrderbookCard.tsx`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Pendências operacionais:**
+- Verificação manual do rollover automático em virada real 5m.
+- Verificação manual de sincronia ET (TopBar vs janela exibida na Polymarket).
+
+## [2026-03-25] — Hardening de Rollover no PolyStream (anti-freeze entre ciclos)
+
+**Tipo:** Correção Funcional
+
+**Problema:**
+Após fim de ciclo BTC 5m, em alguns cenários o próximo mercado não era descoberto a tempo e o card podia ficar com último snapshot estático.
+
+**Correções aplicadas:**
+- `PolyStreamService` ganhou heurística textual (`bitcoin|btc` + `5min|5-min|5 min|5 minute`) para descoberta quando slug foge dos padrões regex antigos.
+- Em ausência de mercado novo com mercado anterior já encerrado, o serviço limpa subscrição WS (`setSubscription([])`), zera assets e remove estado atual para evitar book congelado.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `CHECK_LIST.md`
+
+**Validação:**
+- Build backend: `pnpm --filter backend build` ✅
+
+## [2026-03-25] — Profissionalização Operacional do Card de Orderbook e Tempo de Mercado
+
+**Tipo:** Diretriz Funcional (UI + Operação)
+
+**Entrada do operador:**
+- Em virada de ciclo BTC 5min, book pode congelar até reiniciar backend.
+- Necessidade de card com contexto temporal real do contrato (ex.: 9:05–9:10 PM ET).
+- Necessidade de métrica de "quebra de braço" (pressão bid/ask) para leitura de decisão.
+- Necessidade de ajustar relógio da dashboard para padrão operacional da Polymarket (ET).
+- Necessidade de evoluir gráfico BTC para visual de velas mais operacional.
+
+**Decisões documentadas:**
+- Checklist expandido com novos itens em `5.15.1`, `6.1.1` e evolução de `BtcPriceChart`.
+- Blueprint atualizado para exigir:
+  - janela `startAt/endAt` e `secondsRemaining` no card de orderbook,
+  - métrica top-5 (`bidDepthTop5`, `askDepthTop5`, `imbalancePct`),
+  - TopBar orientado a ET (`America/New_York`) com UTC opcional.
+- AGENT_CONTEXT atualizado com regras operacionais temporais e de pressão de livro.
+
+**Próxima ação:**
+Implementar os itens novos da `5.15.1` em código antes do desbloqueio final de `5.16`.
+
+## [2026-03-25] — Correção Parcial do Rollover de Orderbook (Anti-Stale)
+
+**Tipo:** Melhoria Operacional
+
+**Problema observado:**
+Em troca de mercado, snapshots antigos de tokens permaneciam no cache e no card, causando aparência de book estático (ex.: bid 0 / ask 1 / mid 0.5) até restart.
+
+**Solução aplicada:**
+- `PolymarketWsService.setSubscription()` agora remove snapshots de assets fora da nova subscrição.
+- `getAllBestBidAskSnapshots()` agora retorna apenas assets subscritos no ciclo atual.
+- Evento `market:orderbook` foi enriquecido com `strategyId`, `marketKey`, `marketId`, `isActive`.
+- Frontend passou a:
+  - ocultar card quando mercado/estratégia estiver desativado,
+  - mostrar badge `STALE` por TTL,
+  - filtrar entradas por `strategyId + marketKey + isActive`.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/components/dashboard/MarketOrderbookCard.tsx`
+
+**Pendência restante:**
+Implementar conclusão da `5.15.1` para emissão apenas de books de mercados habilitados por conta e validação de rollover automático em virada real de contrato.
+
+## [2026-03-25] — Diretriz de Rollover de Orderbook (Sem Restart) + Escopo por Mercado Ativo
+
+**Tipo:** Diretriz Arquitetural + Planejamento de Correção
+
+**Problema reportado:**
+- Em virada de mercado BTC 5min, card de orderbook pode ficar estático (bid 0 / ask 1 / mid 0.5) até reiniciar backend.
+
+**Decisão técnica registrada:**
+- O orderbook deve acompanhar automaticamente o mercado ativo sem restart do backend.
+- Cada card de orderbook deve ser exibido apenas para `strategyId + marketKey` com `isEnabled=true`.
+- Ao trocar mercado, snapshots antigos devem ser descartados (anti-stale/anti-ghost).
+- Em evento `market:orderbook`, padronizar contexto de mercado (`strategyId`, `marketKey`, `marketId`, `isActive`, `source`, `updatedAt`).
+
+**Documentos atualizados:**
+- `CHECK_LIST.md` — nova etapa `5.15.1` com implementação passo a passo de rollover e escopo por mercado ativo.
+- `BLUEPRINT.md` — regras de multi-mercado e gate operacional com rollover automático obrigatório.
+- `AGENT_CONTEXT.md` — alerta operacional atual e regras de UI/integridade para orderbook.
+
+**Próxima ação definida:**
+Executar `5.15.1` antes do desbloqueio final de `5.16` / validação real `5.2.15`.
+
+## [2026-03-25] — Implementacao Etapa 5.15 (Visibilidade de Orderbook no Frontend)
+
+**Tipo:** Melhoria Operacional de Observabilidade
+
+**Escopo entregue:**
+- `DashboardGateway` passou a emitir `market:orderbook` com `tokenId`, `bestBid`, `bestAsk`, `spread`, `midpoint`, `timestamp`, `source='polymarket:ws'`.
+- `PolymarketWsService` passou a expor snapshots em lote (`getAllBestBidAskSnapshots`).
+- Frontend integrou consumo via `useSocket` e store dedicada de orderbook.
+- Card visual no overview (`MarketOrderbookCard`) exibe book em tempo real e fonte explícita.
+- Limpeza de estado de book ao trocar conta para evitar mistura de dados entre rooms.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/components/dashboard/MarketOrderbookCard.tsx`
+- `apps/frontend/src/app/dashboard/page.tsx`
+- `apps/frontend/src/components/layout/DashboardLayout.tsx`
+- `CHECK_LIST.md`
+
+**Pendencia remanescente da etapa:**
+- Validacao manual/operacional do item final: confirmar visualizacao de book real em tempo real durante sessao da dashboard.
+
+## [2026-03-25] — Validacao Runtime da Etapa 5.14 (DRY_RUN Auditavel)
+
+**Tipo:** Validacao Tecnica
+
+**Evidencias coletadas:**
+- Script executado: `apps/backend/scripts/dryrun-audit-check.ts`.
+- Resultado do sinal de teste (`signalId=c17016c6-d210-44e2-af06-496686076be9`):
+  - `priceSource='polymarket:midpoint'`
+  - `midpointAtDecision=0.0895`
+  - `feeRateBps=0` (valor dinâmico retornado para o mercado testado)
+  - `orderbookSnapshot` presente
+- Auditoria de hardcode em logs `TRADE`: `hardcodedMidpointHitsInRecentTradeLogs=0`.
+
+**Resultado:**
+As duas verificacoes finais da `5.14` foram concluídas e marcadas no `CHECK_LIST.md`.
+
+**Observacao operacional:**
+Durante a validacao houve erro 401 de heartbeat para credenciais L2 da conta local, sem bloquear a coleta de evidencias DRY_RUN da trilha de decisao.
+
+## [2026-03-25] — Implementacao Etapa 5.14 (Executor sem hardcode + Auditoria DRY_RUN)
+
+**Tipo:** Correcao Critica de Execucao
+
+**Causa raiz:**
+`ExecutorService` ignorava `suggestedPrice` e persistia preco hardcoded (`0.50`), alem de nao gerar trilha auditavel suficiente no DRY_RUN.
+
+**Solução aplicada:**
+- `ExecutorService` agora usa `signal.suggestedPrice` (com fallback para midpoint da Polymarket).
+- `Trade.entryPrice` e `Position.entryPrice` passaram a refletir o preco efetivo da decisao.
+- `entryLagMs` passou a usar `signal.createdAt`.
+- Criacao de `Trade + Position` tornou-se atomica com `$transaction` (sem `positionId` vazio).
+- DRY_RUN agora salva `BotLog` nivel `TRADE` com:
+  - `priceSource='polymarket:midpoint'`
+  - `midpointAtDecision`
+  - `feeRateBps` dinamico
+  - `orderbookSnapshot`
+
+**Arquivos alterados:**
+- `apps/backend/src/executor/executor.service.ts`
+- `CHECK_LIST.md`
+
+**Validacao executada:**
+- Build backend: `pnpm --filter backend build` ✅
+- Busca no executor por vestigio de hardcode (`price: 0.5`, `entryPrice 0.5`, `positionId=''`) ✅ sem ocorrencias.
+
+**Pendencias da etapa:**
+- Validacao operacional DRY_RUN em runtime com evidencia de logs `TRADE`.
+- Query de auditoria para comprovar ausencia de decisoes com preco fixo 0.50.
+
+## [2026-03-25] — Alinhamento ao NORTE_ARQUITETURAL (Gate Pré-5.2.15)
+
+**Tipo:** Diretriz Arquitetural + Governanca de Risco
+
+**Causa raiz:**
+Mentoria técnica identificou risco crítico de execução/auditoria antes da validação real 5.2.15:
+preço hardcoded no executor, DRY_RUN sem rastreabilidade completa e falta de visibilidade de orderbook no frontend.
+
+**Solução aplicada (documental):**
+- `CHECK_LIST.md` atualizado com sequência obrigatória:
+  - `5.14` (correções críticas de execução e auditoria)
+  - `5.15` (visibilidade de orderbook)
+  - `5.16` (desbloqueio formal da validação real)
+- `BLUEPRINT.md` atualizado com seção de gate obrigatório pré-ordem real.
+- `AGENT_CONTEXT.md` atualizado com ordem operacional fixa A → B → 5.2.15.
+
+**Arquivos alterados:**
+- `CHECK_LIST.md`
+- `BLUEPRINT.md`
+- `AGENT_CONTEXT.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+Não liberar validação com capital real sem checklist de gate técnico/auditável completo e evidência registrada no `CHANGE_LOG.md`.
+
+## [2026-03-25] — Validacao Final 6.4.1 (Persistencia + Restart + Isolamento)
+
+**Tipo:** Validacao Operacional
+
+**Evidencias coletadas:**
+- Validacao manual do operador: alteracao na tela de estrategias permanece apos navegar e voltar.
+- Validacao via API: `PATCH /accounts/:id/strategies` seguido de `GET` retornou valor persistido em `source=db`.
+- Validacao pos-restart backend: configuracao de `btc5min` manteve `maxPositionUsdc=1.25` apos subir novamente o servico.
+- Isolamento por estrategia: alteracao em `btc5min` nao alterou `yesno_arb` (`arbUnchanged=True`).
+
+**Resultado:**
+Etapa `6.4.1` considerada operacionalmente validada no ambiente local.
+
+## [2026-03-25] — Unificacao Operacional: Risco + Exit no Card de Estrategia
+
+**Tipo:** Melhoria Funcional + Consistencia de Runtime
+
+**Causa raiz:**
+Parametros essenciais de risco/saida estavam fragmentados entre telas e serviços, gerando baixa previsibilidade operacional sobre o que realmente era aplicado na execução.
+
+**Solucao aplicada:**
+- Card de mercado em `/dashboard/strategies` passou a expor os parametros essenciais:
+  `MIN_CONFIDENCE`, `MAX_POSITION_USDC`, `MAX_DAILY_LOSS_USDC`, `MAX_OPEN_POSITIONS`,
+  `EXIT_STOP_GAIN_PRICE`, `EXIT_STOP_GAIN_DELTA`, `EXIT_STOP_LOSS_DELTA`,
+  `EXIT_BTC_REVERSAL_PCT`, `EXIT_MIN_SECONDS_REMAINING`.
+- `RiskService` agora busca limites efetivos via `StrategyConfigService` por `accountId + strategyId (+ marketKey)`.
+- `ExitManagerService` agora usa os thresholds de saída vindos da `StrategyConfigService` para BTC 5min.
+
+**Arquivos alterados:**
+- `apps/frontend/src/components/dashboard/StrategiesControl.tsx`
+- `apps/frontend/src/app/dashboard/strategies/page.tsx`
+- `apps/backend/src/executor/risk.service.ts`
+- `apps/backend/src/strategies/btc5min/exit-manager.service.ts`
+
+**Como evitar no futuro:**
+Sempre alinhar UI, persistencia e consumidores de runtime no mesmo contrato de configuração antes de liberar parâmetros operacionais críticos.
+
+## [2026-03-25] — Correcao de Duplicidade na Tela de Estrategias + Persistencia Efetiva
+
+**Tipo:** Bug + Hardening de Fluxo
+
+**Causa raiz:**
+- `/dashboard/strategies` renderizava dois painéis de configuracao (estrategia + exit config), gerando duplicidade visual.
+- A migration `20260325190000_strategy_config_persistence` ainda nao estava aplicada no banco local, impedindo persistencia real de campos novos.
+
+**Solucao aplicada:**
+- Remocao do `ExitConfigPanel` da pagina `strategies`, mantendo um unico card de estrategia.
+- Adicao de feedback explicito de sucesso/erro no salvamento em `StrategiesControl`.
+- Normalizacao de entrada numerica com virgula para evitar parse inconsistente em PT-BR.
+- Aplicacao da migration pendente via `npx prisma migrate deploy`.
+
+**Arquivos alterados:**
+- `apps/frontend/src/app/dashboard/strategies/page.tsx`
+- `apps/frontend/src/components/dashboard/StrategiesControl.tsx`
+- `apps/frontend/src/hooks/useStrategyConfig.ts`
+- Banco local: migration `20260325190000_strategy_config_persistence` aplicada.
+
+**Como evitar no futuro:**
+Sempre validar `prisma migrate status` antes de homologar qualquer funcionalidade de persistencia e manter separacao de responsabilidades entre telas de estrategia e exit.
+
+## [2026-03-25] — Persistencia Real de Estrategias (Conta + Estrategia, marketKey opcional)
+
+**Tipo:** Melhoria Estrutural + Correcao Funcional
+
+**Causa raiz:**
+A tela de estrategias mantinha estado local sem leitura/escrita persistida em banco para `PATCH/GET /accounts/:id/strategies`, causando retorno para valores padrao ao navegar.
+
+**Solucao aplicada:**
+- Evolucao do modelo `AccountStrategy` com `marketKey` nullable e campos tipados de configuracao.
+- Migration Prisma com indices unicos parciais para evitar duplicidade com/sem `marketKey`.
+- Novos endpoint e service:
+  - `GET /accounts/:accountId/strategies` (db primeiro, fallback env)
+  - `PATCH /accounts/:accountId/strategies` (upsert real)
+- Frontend `/dashboard/strategies` integrado com React Query para hidratar do backend e invalidar cache apos salvar.
+- Mantido `marketKey` opcional para compatibilidade imediata e preparacao da Fase 6.7.
+
+**Arquivos alterados:**
+- `apps/backend/prisma/schema.prisma`
+- `apps/backend/prisma/migrations/20260325190000_strategy_config_persistence/migration.sql`
+- `apps/backend/src/strategies/strategy-config.controller.ts`
+- `apps/backend/src/strategies/strategy-config.service.ts`
+- `apps/backend/src/strategies/dto/strategy-config-query.dto.ts`
+- `apps/backend/src/strategies/dto/update-strategy-config.dto.ts`
+- `apps/backend/src/strategies/strategies.module.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `apps/frontend/src/hooks/useStrategyConfig.ts`
+- `apps/frontend/src/types/strategy-config.ts`
+- `apps/frontend/src/components/dashboard/StrategiesControl.tsx`
+- `apps/frontend/src/app/dashboard/strategies/page.tsx`
+
+**Como evitar no futuro:**
+Sempre fechar paginas de configuracao com contrato completo de persistencia (schema + endpoint + hidratacao + invalidacao de cache) antes de considerar a tarefa concluida.
+
+## [2026-03-25] — Alinhamento Documental: Evolução Multi-Mercado (BTC 5m → BTC 15m)
+
+**Tipo:** Diretriz Arquitetural + Planejamento Operacional
+
+**Motivação:**
+O operador aprovou evolução da camada de estratégias para suportar múltiplos mercados/intervalos em cards independentes, sem perder o foco atual em BTC 5min.
+
+**Decisões registradas:**
+- Expansão será **serial e controlada** (não paralela):
+  1) estabilizar BTC 5min,
+  2) habilitar BTC 15min por feature flag,
+  3) considerar terceiro mercado após validação observacional.
+- Limite inicial: até **3 mercados simultâneos por conta**.
+- Configuração obrigatória por `accountId + marketKey`.
+- Um mercado não pode sobrescrever parâmetros de outro.
+
+**Documentos atualizados:**
+- `CHECK_LIST.md` → nova seção `FASE 6.7 — EVOLUÇÃO MULTI-MERCADO (PLANEJADA)`
+- `BLUEPRINT.md` → nova subseção `4.2 — Evolução Multi-Mercado (Roadmap Controlado)`
+- `AGENT_CONTEXT.md` → nova seção `EVOLUÇÃO MULTI-MERCADO — DIRETRIZ APROVADA`
+
+**Próxima ação definida:**
+Executar os itens da Fase 6.7 em ordem, sem pular etapas, com evidência por item antes de avançar.
+
 ## [2026-03-24] — Fluxo Unico Seguro: dev:all:safe (Backend + Frontend)
 
 **Tipo:** Melhoria Operacional

@@ -218,13 +218,39 @@ export class PolymarketWsService {
   }
 
   async setSubscription(assetIds: readonly string[]): Promise<void> {
-    this.subscribedAssetIds = this.sanitizeAssetIds(assetIds);
+    const nextAssetIds = this.sanitizeAssetIds(assetIds);
+    this.pruneStaleSnapshots(nextAssetIds);
+    this.subscribedAssetIds = nextAssetIds;
 
     if (this.connected) {
       this.sendSubscriptionMessage();
     }
 
     return;
+  }
+
+  async restartWithSubscription(assetIds: readonly string[]): Promise<void> {
+    const nextAssetIds = this.sanitizeAssetIds(assetIds);
+    this.pruneStaleSnapshots(nextAssetIds);
+    this.subscribedAssetIds = nextAssetIds;
+    this.isRunning = true;
+
+    if (this.socket) {
+      this.socket.removeAllListeners();
+      this.socket.close();
+      this.socket = null;
+    }
+
+    this.connected = false;
+    this.waitingForPong = false;
+    this.clearKeepaliveTimers();
+    this.clearReconnectTimer();
+
+    await this.connect();
+
+    this.logger.log(
+      `[WS] Reconexao forcada para ${nextAssetIds.length} asset(s): [${nextAssetIds.join(',')}]`,
+    );
   }
 
   buildSubscriptionPayload(assetIds: readonly string[]): PolymarketSubscriptionPayload {
@@ -262,6 +288,16 @@ export class PolymarketWsService {
 
   getBestBidAskSnapshot(assetId: string): LocalBestBidAskSnapshot | null {
     return this.bestBidAskByAssetId.get(assetId) ?? null;
+  }
+
+  getAllBestBidAskSnapshots(): LocalBestBidAskSnapshot[] {
+    if (this.subscribedAssetIds.length === 0) {
+      return [];
+    }
+
+    return this.subscribedAssetIds
+      .map((assetId) => this.bestBidAskByAssetId.get(assetId))
+      .filter((snapshot): snapshot is LocalBestBidAskSnapshot => Boolean(snapshot));
   }
 
   getLastMarketResolvedEvent(): MarketResolvedEvent | null {
@@ -347,6 +383,34 @@ export class PolymarketWsService {
     }
 
     return normalized;
+  }
+
+  private pruneStaleSnapshots(activeAssetIds: readonly string[]): void {
+    const activeSet = new Set(activeAssetIds);
+
+    for (const assetId of this.orderBookByAssetId.keys()) {
+      if (!activeSet.has(assetId)) {
+        this.orderBookByAssetId.delete(assetId);
+      }
+    }
+
+    for (const assetId of this.priceChangeByAssetId.keys()) {
+      if (!activeSet.has(assetId)) {
+        this.priceChangeByAssetId.delete(assetId);
+      }
+    }
+
+    for (const assetId of this.lastTradeByAssetId.keys()) {
+      if (!activeSet.has(assetId)) {
+        this.lastTradeByAssetId.delete(assetId);
+      }
+    }
+
+    for (const assetId of this.bestBidAskByAssetId.keys()) {
+      if (!activeSet.has(assetId)) {
+        this.bestBidAskByAssetId.delete(assetId);
+      }
+    }
   }
 
   private startKeepaliveLoop(): void {
