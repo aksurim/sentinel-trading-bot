@@ -6,12 +6,14 @@ import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { useDashboardContextStore } from '@/store/dashboardContextStore';
 
 const ORDERBOOK_STALE_MS = 5000;
+const MARKET_TRANSITION_HOLD_MS = 1200;
 const STRATEGY_ID = 'btc5min';
 const MARKET_KEY = 'btc-updown-5m';
 
 export function MarketOrderbookCard() {
   const selectedAccountId = useDashboardContextStore((state) => state.selectedAccountId);
   const entriesByTokenId = useMarketOrderbookStore((state) => state.entriesByTokenId);
+  const transitionsByScope = useMarketOrderbookStore((state) => state.transitionsByScope);
 
   const { config, isLoading } = useStrategyConfig({
     accountId: selectedAccountId ?? '',
@@ -30,6 +32,11 @@ export function MarketOrderbookCard() {
   const hasStaleEntry = entries.some((entry) => now - entry.updatedAt > ORDERBOOK_STALE_MS);
   const newestEntry = entries[0] ?? null;
   const [nowMs, setNowMs] = useState<number>(Date.now());
+  const transitionScopeKey = `${STRATEGY_ID}:${MARKET_KEY}`;
+  const transition = transitionsByScope[transitionScopeKey] ?? null;
+
+  const isUpdatingMarket = Boolean(transition)
+    && (transition.firstLiveAt === null || nowMs - transition.firstLiveAt < MARKET_TRANSITION_HOLD_MS);
 
   useEffect(() => {
     const interval = setInterval(() => setNowMs(Date.now()), 1000);
@@ -131,7 +138,8 @@ export function MarketOrderbookCard() {
         <div className="flex items-center gap-2 text-[11px] text-slate-400">
           <span>{MARKET_KEY}</span>
           <span>source: polymarket:ws</span>
-          {hasStaleEntry && <span className="text-amber-300">STALE</span>}
+          {isUpdatingMarket ? <span className="text-cyan-300">ATUALIZANDO</span> : null}
+          {hasStaleEntry && !isUpdatingMarket ? <span className="text-amber-300">STALE</span> : null}
         </div>
       </div>
 
@@ -141,9 +149,12 @@ export function MarketOrderbookCard() {
             <span>Janela ET: {formatEtDateTime(normalizedWindow.startAt)} - {formatEtDateTime(normalizedWindow.endAt)}</span>
             <span className="font-mono text-cyan-300">{formatCountdown(computeRealtimeSecondsRemaining())}</span>
           </div>
-          {isRollingOver && (
+          {isUpdatingMarket ? (
+            <div className="mt-1 text-cyan-300">Atualizando mercado... aguardando book vivo.</div>
+          ) : null}
+          {isRollingOver && !isUpdatingMarket ? (
             <div className="mt-1 text-amber-300">ROLLING OVER: aguardando próximo contrato...</div>
-          )}
+          ) : null}
           <div className="mt-1 text-slate-400">
             marketId: {newestEntry.marketId.slice(0, 12)}...
           </div>
@@ -151,7 +162,11 @@ export function MarketOrderbookCard() {
       )}
 
       {entries.length === 0 ? (
-        <p className="text-xs text-slate-500">Aguardando snapshots de book do mercado ativo...</p>
+        <p className="text-xs text-slate-500">
+          {isUpdatingMarket
+            ? 'Atualizando mercado... aguardando snapshots do novo contrato.'
+            : 'Aguardando snapshots de book do mercado ativo...'}
+        </p>
       ) : (
         <div className="space-y-2">
           {entries.map((entry) => {
@@ -170,7 +185,7 @@ export function MarketOrderbookCard() {
                 <div className="font-mono text-cyan-300">mid {entry.midpoint.toFixed(4)}</div>
                 <div className="col-span-5 text-[10px] text-slate-500">
                   spread {entry.spread.toFixed(4)} | {new Date(entry.updatedAt).toLocaleTimeString('pt-BR')}
-                  {isStale ? ' | STALE' : ''}
+                  {isStale && !isUpdatingMarket ? ' | STALE' : ''}
                 </div>
                 <div className="col-span-5 mt-1 text-[10px] text-slate-400">
                   pressao top5: bid {entry.bidDepthTop5.toFixed(2)} x ask {entry.askDepthTop5.toFixed(2)}

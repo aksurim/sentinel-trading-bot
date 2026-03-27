@@ -290,6 +290,27 @@ export class PolymarketWsService {
     return this.bestBidAskByAssetId.get(assetId) ?? null;
   }
 
+  /**
+   * Aguarda chegada de snapshot (book ou best_bid_ask) para um asset.
+   * Usado no rollover para confirmar que o initial_dump chegou apos reconexao.
+   */
+  async waitForSnapshot(assetId: string, timeoutMs = 15_000): Promise<boolean> {
+    const startedAt = Date.now();
+
+    while (Date.now() - startedAt < timeoutMs) {
+      const hasBestBidAsk = this.bestBidAskByAssetId.has(assetId);
+      const hasOrderBook = this.orderBookByAssetId.has(assetId);
+
+      if (hasBestBidAsk || hasOrderBook) {
+        return true;
+      }
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 200));
+    }
+
+    return false;
+  }
+
   getAllBestBidAskSnapshots(): LocalBestBidAskSnapshot[] {
     if (this.subscribedAssetIds.length === 0) {
       return [];
@@ -536,6 +557,9 @@ export class PolymarketWsService {
     };
 
     this.orderBookByAssetId.set(event.asset_id, snapshot);
+    this.logger.log(
+      `[WS:book] asset=${event.asset_id} bids=${event.bids.length} asks=${event.asks.length} ts=${event.timestamp}`,
+    );
   }
 
   private applyPriceChanges(event: WsPriceChangeEvent): void {
@@ -775,6 +799,10 @@ export class PolymarketWsService {
       timestamp: event.timestamp,
       updatedAt: Date.now(),
     });
+
+    this.logger.debug(
+      `[WS:bba] asset=${event.asset_id} bid=${event.best_bid} ask=${event.best_ask}`,
+    );
   }
 
   private areWsBookLevels(levels: unknown[]): levels is WsBookLevel[] {

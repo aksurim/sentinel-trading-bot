@@ -1,4 +1,4 @@
-import {
+﻿import {
   MessageBody,
   ConnectedSocket,
   OnGatewayConnection,
@@ -464,6 +464,10 @@ export class DashboardGateway
       const bestAskRaw = bestBidAskSnapshot?.bestAsk ?? fallbackBestAsk;
 
       if (!bestBidRaw || !bestAskRaw) {
+        this.logger.debug(
+          `[GW:orderbook] SKIP asset=${assetId.slice(0, 10)}... ` +
+            `bba=${JSON.stringify(bestBidAskSnapshot)} depth=${depthSnapshot ? 'ok' : 'null'}`,
+        );
         continue;
       }
 

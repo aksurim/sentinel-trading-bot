@@ -168,7 +168,8 @@ Consultar CHECK_LIST.md → iniciar pelo primeiro item não marcado com [x].
 Gate operacional vigente (NORTE_ARQUITETURAL):
 1. Executar primeiro `5.14` (correções críticas no Executor/DRY_RUN/auditoria).
 2. Depois executar `5.15` (visibilidade de orderbook Polymarket no frontend).
-3. Só então desbloquear `5.2.15` com `DRY_RUN=false`.
+3. Concluir `5.15.4` (visibilidade explícita de DRY_RUN na Dashboard).
+4. Só então desbloquear `5.2.15` com `DRY_RUN=false`.
 
 Alerta operacional atual (2026-03-25):
 - Em rollover do BTC 5min, orderbook pode ficar estático se a troca de token/mercado não ocorrer automaticamente.
@@ -181,6 +182,27 @@ Alerta operacional atual (2026-03-25):
 
 Regra adicional desta etapa:
 - Em caso de dúvida de fonte de preço/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.
+
+## CORRECAO ROLLOVER — EXECUCAO MANDATORIA (2026-03-27)
+
+Documento de referencia:
+- `CORRECAO_ROLLOVER_BUG.md`
+
+Ordem obrigatoria de execucao:
+1. BLOCO 2 (instrumentacao) nos 3 arquivos backend + log no `useSocket`.
+2. Subir backend e observar 1 virada real BTC 5m.
+3. Coletar logs reais e confirmar diagnostico antes de patch.
+4. Aplicar PATCH 1 (`waitForSnapshot`) em `websocket.service.ts` e `poly-stream.service.ts`.
+5. Verificar arquivo real `marketOrderbookStore.ts` e aplicar PATCH 2 se necessario.
+6. Aplicar PATCH 3 apenas se STALE persistir apos PATCH 1/2.
+7. Validar 3 viradas consecutivas sem STALE persistente.
+8. Commit somente apos 3 viradas limpas.
+
+Regras de seguranca para esta execucao:
+- Nao pular instrumentacao.
+- Nao aplicar patch em lote sem evidencia intermediaria.
+- Nao marcar item como concluido sem log real da virada.
+- Nao desbloquear `5.2.15` antes de concluir gate de rollover.
 
 ---
 AGENT_CONTEXT.md versão 2.0 — Sentinel Trading Bot — 2026-03-21

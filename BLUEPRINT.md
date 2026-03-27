@@ -20,6 +20,14 @@ Sentinel é uma plataforma full-stack de trading automatizado para Polymarket. O
 - Uma arquitetura **multi-conta** que permite gerenciar múltiplas wallets Polymarket com estratégias independentes
 - Um sistema de **APIs de análise modulares**, onde cada estratégia roda como um serviço independente que envia sinais para o executor central
 
+### Gate operacional pré-capital real
+
+- A validação de ordem real (`5.2.15`) só pode ocorrer após:
+  1. estabilidade de rollover comprovada em viradas reais;
+  2. visibilidade explícita de `DRY_RUN` na Dashboard (simulação vs capital real);
+  3. evidência operacional registrada no checklist/log.
+- Sem esses critérios, manter operação em `DRY_RUN=true`.
+
 ### Stack Tecnológico
 ```
 Runtime:        Node.js 20+ (LTS)

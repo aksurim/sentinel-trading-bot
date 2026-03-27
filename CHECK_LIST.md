@@ -432,7 +432,7 @@
 - [x] Criar componente frontend mínimo de mercado (`MarketCard`/equivalente) para exibir orderbook Polymarket ativo
 - [x] Integrar `useSocket` para consumir `market:orderbook` com timestamp de fonte
 - [x] Mostrar claramente fonte dos preços no card (`polymarket:ws`) para evitar ambiguidade operacional
-- [ ] **Verificar:** operador visualiza book real do contrato (YES/NO) em tempo real
+- [x] **Verificar:** operador visualiza book real do contrato (YES/NO) em tempo real
 
 ### 5.15.1 — Rollover de Mercado + Escopo por Estratégia Ativa (CRÍTICO)
 
@@ -443,15 +443,15 @@ Objetivo arquitetural:
 - orderbook deve seguir automaticamente o **mercado ativo atual** sem restart;
 - cada card de orderbook deve existir apenas para estratégia/mercado com `isEnabled=true` na tela de estratégias.
 
-- [ ] Backend: criar `MarketRegistryService` (ou equivalente) com mapa de mercados ativos por `strategyId + marketKey`
-- [ ] Backend: atualizar registry em loop (ex.: 10-15s) e detectar rollover (`oldMarketId -> newMarketId`)
+- [x] Backend: criar `MarketRegistryService` (ou equivalente) com mapa de mercados ativos por `strategyId + marketKey`
+- [x] Backend: atualizar registry em loop (ex.: 10-15s) e detectar rollover (`oldMarketId -> newMarketId`)
 - [x] Backend: descoberta prioriza `/markets` com `order=end_date&ascending=true` e filtros `acceptingOrders/enableOrderBook`
 - [x] Backend: ao detectar rollover, atualizar subscrição do `PolymarketWsService` com novos `tokenIds` (YES/NO)
 - [x] Backend: no rollover, forçar reconexão WS com nova subscrição (`restartWithSubscription`) para garantir `initial_dump`
 - [x] Backend: `restartWithSubscription` deve conectar mesmo quando `isRunning` não estava ativo (evitar `wsConnected=false` pós-rollover)
 - [x] Backend: remover snapshots stale de tokens antigos ao trocar mercado
 - [x] Backend: `market:orderbook` deve incluir `marketId`, `marketKey`, `strategyId`, `isActive` e `source`
-- [ ] Backend: emitir apenas books de mercados atualmente ativos e habilitados em configuração
+- [x] Backend: emitir apenas books de mercados atualmente ativos e habilitados em configuração
 - [x] Frontend: renderizar cards de orderbook dinamicamente por `marketKey` habilitado
 - [x] Frontend: ocultar card quando estratégia/mercado estiver desativado
 - [x] Frontend: badge `STALE` quando `updatedAt` ultrapassar TTL (ex.: > 5s)
@@ -465,17 +465,56 @@ Objetivo arquitetural:
 - [x] Backend: não emitir `market:orderbook` com fallback artificial (`bid=0/ask=1`) sem snapshot real
 - [x] Frontend: quando countdown zerar, enviar `market:rollover:request` para forçar refresh no backend (com debounce)
 - [x] Frontend: mostrar estado `ROLLING OVER` durante transição de contrato
-- [ ] **Verificar:** ao virar candle de 5min, orderbook troca automaticamente para novo mercado sem reiniciar backend
+- [x] **Verificar:** ao virar candle de 5min, orderbook troca automaticamente para novo mercado sem reiniciar backend
 - [ ] **Verificar:** com 2 mercados habilitados no futuro (ex.: BTC 5m + BTC 15m), cada card mostra book correto e independente
-- [ ] **Verificar:** cronômetro no card acompanha o mesmo ciclo exibido na Polymarket (janela ex.: 9:05–9:10 PM ET)
+- [x] **Verificar:** cronômetro no card acompanha o mesmo ciclo exibido na Polymarket (janela ex.: 9:05–9:10 PM ET)
 
-### 5.16 — Desbloqueio da Validação Real 5.2.15
-- [ ] Executar checklist de desbloqueio: 5.14 completo + 5.15 completo + DRY_RUN auditado
-- [ ] Só então validar item 5.2.15 (sem DRY_RUN) com exposição mínima de risco ($1)
+### 5.15.2 — Execução Controlada da Correção de Rollover (Mentor Claude)
+
+> Fonte mandatória: `CORRECAO_ROLLOVER_BUG.md`
+> Regra de execução: **mostrar logs reais antes de avançar para o próximo patch**.
+
+- [x] Ler `CORRECAO_ROLLOVER_BUG.md` completo antes de alterar código
+- [x] BLOCO 2: adicionar instrumentação em:
+  - [x] `apps/backend/src/polymarket/websocket.service.ts`
+  - [x] `apps/backend/src/polymarket/poly-stream.service.ts`
+  - [x] `apps/backend/src/dashboard/dashboard.gateway.ts`
+  - [x] `apps/frontend/src/hooks/useSocket.ts` (logs de recepção)
+- [x] Subir backend e aguardar 1 virada real BTC 5min (sem patch)
+- [x] Coletar evidência e confirmar diagnóstico com logs
+- [x] Aplicar PATCH 1 (waitForSnapshot):
+  - [x] `apps/backend/src/polymarket/websocket.service.ts`
+  - [x] `apps/backend/src/polymarket/poly-stream.service.ts`
+- [x] Verificar arquivo real `apps/frontend/src/store/marketOrderbookStore.ts`
+- [x] Aplicar PATCH 2 no store **se necessário** (funções de transição/prune compatíveis com `useSocket.ts`) — não necessário (store já compatível)
+- [x] Aplicar PATCH 3 (hardening no `dashboard.gateway.ts`) **somente se PATCH 1 não eliminar STALE** — não necessário (gate limpo após PATCH 1)
+- [x] Executar protocolo de validação do BLOCO 4 em **3 viradas consecutivas**
+- [x] **Verificar:** 3 viradas limpas sem restart manual e sem STALE persistente
+- [ ] Commit **somente após 3 viradas limpas**
+
+### 5.15.3 — Gate de Desbloqueio para 5.2.15
+- [x] Confirmar que 5.15.2 foi concluída integralmente com evidência em logs
+- [x] Confirmar que não há fallback operacional para restart manual do backend
+- [x] Confirmar que o card de orderbook mantém dados vivos após rollover
+- [ ] Só então liberar validação `5.2.15` (ordem real)
+
+### 5.15.4 — Gate Pré-Operação: DRY_RUN Visível e Auditável na Dashboard
+
+Objetivo operacional:
+- antes de qualquer ordem real, o operador precisa ver claramente na Dashboard quando o bot está em `DRY_RUN=true` e quando está em `DRY_RUN=false`.
+
+- [ ] Backend: expor estado atual de `DRY_RUN` em evento de socket para Dashboard (ou payload equivalente já existente)
+- [ ] Frontend: exibir badge global persistente quando `DRY_RUN=true` (ex.: "MODO SIMULAÇÃO")
+- [ ] Frontend: exibir badge global persistente quando `DRY_RUN=false` (ex.: "CAPITAL REAL")
+- [ ] Frontend: em `SignalFeed`, distinguir visualmente sinais executados em simulação vs execução real
+- [ ] Frontend: em `LogTerminal`, evidenciar entradas `DRY_RUN` com marcação operacional clara
+- [ ] **Verificar:** alternar DRY_RUN em `/dashboard/settings` reflete no layout principal sem refresh manual
+- [ ] **Verificar:** operador identifica o modo atual (simulação/real) em menos de 2 segundos
+- [ ] **Verificar:** registrar evidência (print/log) do modo DRY_RUN antes de liberar `5.2.15`
 
 ---
 
-## FASE 6 — DASHBOARD COMPLETO (VERSÃO MELHORADA)
+## FASE 6 — DASHBOARD COMPLETA (VERSÃO MELHORADA)
 
 ### 6.1 — Layout Base e Navegação ✅ COMPLETA
 
@@ -797,7 +836,7 @@ Se qualquer uma dessas perguntas demorar mais de 10 segundos para ser respondida
 ## CHECKLIST FINAL ANTES DE LIGAR COM CAPITAL REAL
 
 - [ ] DRY_RUN=false está configurado intencionalmente
-- [ ] MAX_POSITION_USDC está em valor aceitável (começar com $10–$20)
+- [ ] MAX_POSITION_USDC está em valor aceitável (começar com $1–$2)
 - [ ] MAX_DAILY_LOSS_USDC está configurado
 - [ ] Heartbeat está funcionando (verificar log)
 - [ ] WebSocket Polymarket está conectado (verificar dashboard)
@@ -913,4 +952,3 @@ A: Em USDC com 6 decimais. $50 USDC = `"50000000"`. O SDK calcula automaticament
 - [ ] Pelo menos uma conta Polymarket cadastrada e ativa
 - [ ] Heartbeat aparece nos logs a cada 5 segundos
 - [ ] `DRY_RUN=true` configurado para primeiro teste em produção
-

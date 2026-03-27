@@ -20,6 +20,15 @@ Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarke
 
 **Última atualização:** 2026-03-24 14:30 UTC
 
+### 🔒 Gate pré-operação real (obrigatório)
+
+Antes de liberar `5.2.15` (ordem real), o operador deve validar:
+- Rollover estável aprovado em viradas reais (sem restart manual).
+- Estado `DRY_RUN` visível de forma persistente na Dashboard (modo simulação vs capital real).
+- Evidência operacional registrada (log/print) confirmando o modo atual.
+
+Enquanto esse gate não estiver concluído no `CHECK_LIST.md`, **não iniciar operação com capital real**.
+
 ---
 
 ## 🚀 Quick Start
@@ -52,6 +61,30 @@ docker-compose up -d postgres redis
 # Verificar se estão rodando
 docker-compose ps
 ```
+
+### ✅ Pré-voo rápido (30s) — rodar SEMPRE antes de começar
+> Objetivo: evitar erro de `ECONNREFUSED` no Redis/Postgres e garantir portas livres.
+
+```powershell
+Set-Location "D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot"
+
+# 1) Subir dependências de infra
+docker compose up -d postgres redis
+
+# 2) Confirmar saúde dos containers
+docker compose ps
+
+# 3) Validar portas locais (Postgres/Redis)
+Get-NetTCPConnection -State Listen -LocalPort 5432,6379 |
+  Select-Object LocalAddress,LocalPort,State,OwningProcess |
+  Format-Table -AutoSize
+
+# 4) Diagnóstico sem alterar nada (safe scripts)
+pnpm backend:dev:safe -- -CheckOnly
+pnpm frontend:dev:safe -- -CheckOnly
+```
+
+> Se qualquer item acima falhar, corrigir antes de subir backend/frontend em modo dev.
 
 ### 4️⃣ Executar Backend
 ```bash

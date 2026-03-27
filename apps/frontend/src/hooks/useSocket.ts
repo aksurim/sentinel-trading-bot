@@ -147,6 +147,8 @@ export function useSocket(params: UseSocketParams): void {
   const addLog = useLogStore((state) => state.addLog);
   const upsertOrderbookEntry = useMarketOrderbookStore((state) => state.upsertEntry);
   const pruneForActiveMarket = useMarketOrderbookStore((state) => state.pruneForActiveMarket);
+  const startOrderbookTransition = useMarketOrderbookStore((state) => state.startTransition);
+  const markOrderbookTransitionLive = useMarketOrderbookStore((state) => state.markTransitionLive);
   const addPosition = usePositionStore((state) => state.addPosition);
   const updatePosition = usePositionStore((state) => state.updatePosition);
   const closePosition = usePositionStore((state) => state.closePosition);
@@ -157,6 +159,7 @@ export function useSocket(params: UseSocketParams): void {
   const logBufferRef = useRef<BotLogPayload[]>([]);
   const logFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRolloverRequestRef = useRef<Record<string, number>>({});
+  const marketByScopeRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     if (!params.token || !params.accountId) {
@@ -375,9 +378,37 @@ export function useSocket(params: UseSocketParams): void {
     };
 
     const onMarketOrderbook = (payload: MarketOrderbookPayload): void => {
+      console.debug('[Socket:orderbook]', {
+        tokenId: payload.tokenId.slice(0, 10),
+        marketId: payload.marketId.slice(0, 8),
+        bid: payload.bestBid,
+        ask: payload.bestAsk,
+        ts: new Date(payload.timestamp).toISOString(),
+      });
+
       const bestBid = Number.parseFloat(payload.bestBid);
       const bestAsk = Number.parseFloat(payload.bestAsk);
       const spread = Number.parseFloat(payload.spread);
+      const scopeKey = `${payload.strategyId}:${payload.marketKey}`;
+      const previousMarketId = marketByScopeRef.current[scopeKey];
+      const currentMarketId = payload.marketId;
+
+      if (previousMarketId !== currentMarketId) {
+        marketByScopeRef.current[scopeKey] = currentMarketId;
+        startOrderbookTransition(payload.strategyId, payload.marketKey, currentMarketId);
+      }
+
+      const hasLiveBook = Number.isFinite(bestBid)
+        && Number.isFinite(bestAsk)
+        && bestBid > 0
+        && bestAsk > 0
+        && bestBid < 1
+        && bestAsk < 1
+        && bestBid < bestAsk;
+
+      if (hasLiveBook) {
+        markOrderbookTransitionLive(payload.strategyId, payload.marketKey, currentMarketId);
+      }
 
       // Remove imediatamente snapshots do mercado anterior para este strategy/marketKey.
       pruneForActiveMarket(payload.strategyId, payload.marketKey, payload.marketId);
@@ -466,6 +497,8 @@ export function useSocket(params: UseSocketParams): void {
     addLog,
     upsertOrderbookEntry,
     pruneForActiveMarket,
+    startOrderbookTransition,
+    markOrderbookTransitionLive,
     addPosition,
     updatePosition,
     closePosition,

@@ -215,10 +215,40 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     await this.polymarketWsService.restartWithSubscription(assets);
     this.subscribedAssets = assets;
 
+    const [yesGotSnapshot, noGotSnapshot] = await Promise.all([
+      this.polymarketWsService.waitForSnapshot(market.yesTokenId, 15_000),
+      this.polymarketWsService.waitForSnapshot(market.noTokenId, 15_000),
+    ]);
+
+    this.logger.log(
+      `[ROLLOVER] Snapshot status: YES=${yesGotSnapshot} NO=${noGotSnapshot} mercado=${market.marketSlug}`,
+    );
+
+    if (!yesGotSnapshot || !noGotSnapshot) {
+      this.logger.warn(
+        '[ROLLOVER] Snapshot parcial apos 15s; transicao pode ficar STALE ate proximo ciclo.',
+      );
+    }
+
     const wsStatus = this.polymarketWsService.getStatus();
     this.logger.log(
       `[ROLLOVER] Pos-aplicacao: wsConnected=${wsStatus.connected} subscribedAssets=[${wsStatus.subscribedAssetIds.join(',')}]`,
     );
+
+    setTimeout(() => {
+      const assetsToCheck = [market.yesTokenId, market.noTokenId];
+
+      for (const assetId of assetsToCheck) {
+        const bestBidAsk = this.polymarketWsService.getBestBidAskSnapshot(assetId);
+        const orderBook = this.polymarketWsService.getOrderBookSnapshot(assetId);
+
+        this.logger.log(
+          `[ROLLOVER:check] asset=${assetId.slice(0, 10)}... ` +
+            `bba=${bestBidAsk ? `bid=${bestBidAsk.bestBid}/ask=${bestBidAsk.bestAsk}` : 'null'} ` +
+            `book=${orderBook ? `bids=${orderBook.bids.length}/asks=${orderBook.asks.length}` : 'null'}`,
+        );
+      }
+    }, 3000);
   }
 
   private schedulePreExpiryResync(endsAtMs: number): void {

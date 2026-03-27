@@ -3,6 +3,80 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-27] — Gate adicional antes de ordem real: DRY_RUN visível na Dashboard
+
+**Tipo:** Governança Operacional + Segurança de Execução
+
+**Contexto:**
+- Mesmo com o gate de rollover aprovado, foi identificado risco operacional: ausência de sinalização inequívoca do modo `DRY_RUN` na Dashboard para o operador.
+
+**Decisão aplicada:**
+- Criado novo gate `5.15.4` no checklist para bloquear `5.2.15` até haver visibilidade persistente de modo simulação/capital real.
+- Ajustado gate de contexto para exigir `5.15.4` antes de validar ordem real.
+
+**Documentos atualizados:**
+- `CHECK_LIST.md`
+- `AGENT_CONTEXT.md`
+- `BLUEPRINT.md`
+- `README.md`
+
+**Como evitar no futuro:**
+- Qualquer desbloqueio de operação real deve exigir confirmação visual de modo operacional na UI e evidência auditável.
+
+## [2026-03-27] — Gate de rollover aprovado com PATCH 1 (waitForSnapshot)
+
+**Tipo:** Correção Funcional + Validação Operacional
+
+**Causa raiz tratada:**
+- Janela de transição pós-reconexão sem confirmação explícita de snapshot para YES/NO.
+
+**Solução aplicada:**
+- Adicionado `waitForSnapshot(assetId, timeoutMs)` em `PolymarketWsService`.
+- `PolyStreamService.applyMarketSubscription()` passou a aguardar snapshot dos 2 assets (YES/NO) e logar status objetivo:
+  - `[ROLLOVER] Snapshot status: YES=... NO=...`
+
+**Validação executada (logs reais):**
+- 3 viradas consecutivas limpas em `tmp/rollover-next2.log`.
+- Resultado agregado:
+  - `snapshot_true=3`
+  - `snapshot_partial=0`
+  - `gw_skip=0`
+  - `rebound_pattern=0`
+  - `DECISAO=GO`
+- Linhas-chave confirmam troca normal de mercado e `ROLLOVER:check` com book/bba válidos.
+
+**Decisão operacional:**
+- PATCH 2 (store) e PATCH 3 (hardening gateway) ficaram **não necessários** neste ciclo, pois o gate foi aprovado com PATCH 1.
+- Etapas `5.15.2` e `5.15.3` liberadas no checklist; validação `5.2.15` pode seguir conforme governança.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `CHECK_LIST.md`
+
+**Como evitar no futuro:**
+- Manter log de status de snapshot como critério obrigatório de aceite em toda alteração de rollover.
+- Exigir validação em virada real (não apenas teste estático) antes de liberar ordem real.
+
+## [2026-03-27] — Plano mandatorio de correcao do rollover (orientacao do Mentor)
+
+**Tipo:** Governanca Operacional + Controle de Qualidade
+
+**Contexto:**
+- Foi recebida orientacao formal do Mentor para tratar o bug de orderbook estatico pos-rollover.
+- A causa raiz documentada indica janela sem snapshot confirmado pos-reconexao (`initial_dump`) e necessidade de validacao incremental.
+
+**Decisoes registradas:**
+- Execucao obrigatoria na ordem: instrumentacao -> diagnostico -> PATCH 1 -> PATCH 2 (se necessario) -> PATCH 3 (se necessario).
+- Regra de evidencia: mostrar logs reais antes de avancar cada patch.
+- Gate de aceite: 3 viradas consecutivas limpas (sem STALE persistente e sem restart manual).
+- Regra de commit: commit somente apos aprovacao das 3 viradas.
+- Regra de desbloqueio: `5.2.15` segue bloqueado ate fechar integralmente o gate de rollover.
+
+**Arquivos de governanca atualizados:**
+- `CHECK_LIST.md` (subetapas 5.15.2 e gate 5.15.3)
+- `AGENT_CONTEXT.md` (execucao mandatoria da correcao)
+
 ## [2026-03-26] — UX Rollover: limpeza do orderbook anterior ao entrar novo mercado
 
 **Tipo:** Correção de Interface Operacional
