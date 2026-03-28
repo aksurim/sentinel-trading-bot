@@ -9,6 +9,7 @@ import { useLogStore } from '@/store/logStore';
 import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { usePositionStore } from '@/store/positionStore';
 import { useSignalStore } from '@/store/signalStore';
+import { useRuntimeModeStore } from '@/store/runtimeModeStore';
 import { useDataFreshnessStore } from '@/store/dataFreshnessStore';
 
 interface BtcPricePayload {
@@ -80,10 +81,43 @@ interface BotLogPayload {
   createdAt: string;
 }
 
+interface ModeStatusPayload {
+  dryRun: boolean;
+  modeLabel: 'SIMULACAO' | 'CAPITAL_REAL';
+  botState: 'BOT_OFF' | 'BOT_ON_SIMULACAO' | 'BOT_ON_REAL';
+  updatedAt: number;
+  source: 'backend:config';
+}
+
+interface PaperTradePayload {
+  accountId: string;
+  time: string;
+  action: 'COMPRA' | 'VENDA' | 'ROUND_TRIP';
+  buyValueUsdc: number;
+  sellValueUsdc: number;
+  pnlUsdc: number;
+  balanceUsdc: number;
+  strategyId: string;
+  marketId: string;
+  tokenId: string;
+  simulated: true;
+  timestamp: number;
+}
+
 interface HeartbeatStatusPayload {
   accountId: string;
   isRunning: boolean;
   lastSentAt?: number;
+}
+
+interface AnalyzerHeartbeatPayload {
+  isAlive: boolean;
+  lastCycleAt: string | null;
+  lastAnalysisAt: string | null;
+  lastSignalAt: string | null;
+  reason: string;
+  source: 'strategy:btc5min';
+  updatedAt: number;
 }
 
 interface MarketOrderbookPayload {
@@ -135,10 +169,32 @@ function sanitizePayload(input: unknown): unknown {
   return input;
 }
 
+function readDryRunFromPayload(input: unknown): boolean | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const record = input as Record<string, unknown>;
+
+  if (typeof record.dryRun === 'boolean') {
+    return record.dryRun;
+  }
+
+  if (record.signal && typeof record.signal === 'object') {
+    const signal = record.signal as Record<string, unknown>;
+    if (typeof signal.dryRun === 'boolean') {
+      return signal.dryRun;
+    }
+  }
+
+  return null;
+}
+
 export function useSocket(params: UseSocketParams): void {
   const setBtcPrice = useBotStore((state) => state.setBtcPrice);
   const setBotStatus = useBotStore((state) => state.setBotStatus);
   const setHeartbeatStatus = useBotStore((state) => state.setHeartbeatStatus);
+  const setAnalyzerStatus = useBotStore((state) => state.setAnalyzerStatus);
   const pushLog = useBotStore((state) => state.pushLog);
   const updateLastPrice = useBtcStore((state) => state.updateLastPrice);
   const addCandle = useBtcStore((state) => state.addCandle);
@@ -153,6 +209,8 @@ export function useSocket(params: UseSocketParams): void {
   const updatePosition = usePositionStore((state) => state.updatePosition);
   const closePosition = usePositionStore((state) => state.closePosition);
   const pushSignal = useSignalStore((state) => state.pushSignal);
+  const setRuntimeModeFromSocket = useRuntimeModeStore((state) => state.setFromSocket);
+  const setBotStateFromSocket = useRuntimeModeStore((state) => state.setBotStateFromSocket);
   const updateSourceTimestamp = useDataFreshnessStore((state) => state.updateSourceTimestamp);
   const registerSource = useDataFreshnessStore((state) => state.registerSource);
   const lastCandleBucketRef = useRef<number | null>(null);
@@ -185,6 +243,8 @@ export function useSocket(params: UseSocketParams): void {
       registerSource('signal:stream', 'Fluxo de Sinais', 15000);
       registerSource('bot:logs', 'Logs do Bot', 10000);
       registerSource('market:orderbook', 'Orderbook Polymarket', 5000);
+      registerSource('analyzer:heartbeat', 'Cérebro da Estratégia', 45000);
+      socket.emit('mode:status:request');
     };
 
     const onDisconnect = (): void => {
@@ -231,6 +291,11 @@ export function useSocket(params: UseSocketParams): void {
           id: payload.id,
           level: normalizedLevel,
           message: payload.message,
+          dryRun:
+            payload.message.includes('[DRY_RUN]') ||
+            (typeof payload.metadata === 'object' &&
+              payload.metadata !== null &&
+              (payload.metadata as Record<string, unknown>).isDryRun === true),
           timestamp: safeTimestamp,
         });
       }
@@ -278,11 +343,14 @@ export function useSocket(params: UseSocketParams): void {
 
     const onSignalNew = (payload: SignalPayload): void => {
       const timestamp = typeof payload.timestamp === 'number' ? payload.timestamp : Date.now();
+      const signalDryRun = readDryRunFromPayload(payload);
       pushSignal({
         id: `signal:new:${payload.accountId}:${timestamp}`,
         accountId: payload.accountId,
         type: 'signal:new',
         payload: sanitizePayload(payload),
+        executionMode:
+          signalDryRun === true ? 'SIMULACAO' : signalDryRun === false ? 'REAL' : 'DESCONHECIDO',
         createdAt: timestamp,
       });
       updateSourceTimestamp('signal:new');
@@ -292,16 +360,54 @@ export function useSocket(params: UseSocketParams): void {
     const onSignalExecuted = (payload: SignalExecutedPayload): void => {
       const timestamp = Date.parse(payload.executedAt);
       const safeTimestamp = Number.isFinite(timestamp) ? timestamp : Date.now();
+      const signalDryRun = readDryRunFromPayload(payload);
 
       pushSignal({
         id: `signal:executed:${payload.orderId}`,
         accountId: payload.accountId,
         type: 'signal:executed',
         payload: sanitizePayload(payload),
+        executionMode:
+          signalDryRun === true ? 'SIMULACAO' : signalDryRun === false ? 'REAL' : 'DESCONHECIDO',
         createdAt: safeTimestamp,
       });
       updateSourceTimestamp('signal:new', safeTimestamp);
       updateSourceTimestamp('signal:stream', safeTimestamp);
+    };
+
+    const onModeStatus = (payload: ModeStatusPayload): void => {
+      setRuntimeModeFromSocket(payload.dryRun, payload.botState, payload.updatedAt);
+    };
+
+    const onAnalyzerHeartbeat = (payload: AnalyzerHeartbeatPayload): void => {
+      setAnalyzerStatus({
+        isAlive: payload.isAlive,
+        lastCycleAt: payload.lastCycleAt,
+        lastAnalysisAt: payload.lastAnalysisAt,
+        lastSignalAt: payload.lastSignalAt,
+        reason: payload.reason,
+        updatedAt: payload.updatedAt,
+      });
+      updateSourceTimestamp('analyzer:heartbeat', payload.updatedAt);
+    };
+
+    const onPaperTrade = (payload: PaperTradePayload): void => {
+      addLog({
+        id: `paper:${payload.accountId}:${payload.timestamp}`,
+        level: 'TRADE',
+        message:
+          `${payload.time} ${payload.action} ` +
+          `COMPRA=$${payload.buyValueUsdc.toFixed(2)} ` +
+          `VENDA=$${payload.sellValueUsdc.toFixed(2)} ` +
+          `PnL=$${payload.pnlUsdc.toFixed(2)} ` +
+          `SALDO=$${payload.balanceUsdc.toFixed(2)}`,
+        dryRun: true,
+        channel: 'PAPER',
+        timestamp: payload.timestamp,
+      });
+
+      setBotStateFromSocket('BOT_ON_SIMULACAO', payload.timestamp);
+      updateSourceTimestamp('bot:logs', payload.timestamp);
     };
 
     const onPositionUpdate = (payload: PositionUpdatePayload): void => {
@@ -462,6 +568,9 @@ export function useSocket(params: UseSocketParams): void {
     socket.on('position:early_exit', onPositionEarlyExit);
     socket.on('latency:update', onLatencyUpdate);
     socket.on('market:orderbook', onMarketOrderbook);
+    socket.on('mode:status', onModeStatus);
+    socket.on('paper:trade', onPaperTrade);
+    socket.on('analyzer:heartbeat', onAnalyzerHeartbeat);
 
     socket.connect();
 
@@ -478,6 +587,9 @@ export function useSocket(params: UseSocketParams): void {
       socket.off('position:early_exit', onPositionEarlyExit);
       socket.off('latency:update', onLatencyUpdate);
       socket.off('market:orderbook', onMarketOrderbook);
+      socket.off('mode:status', onModeStatus);
+      socket.off('paper:trade', onPaperTrade);
+      socket.off('analyzer:heartbeat', onAnalyzerHeartbeat);
       if (logFlushTimerRef.current) {
         clearTimeout(logFlushTimerRef.current);
         logFlushTimerRef.current = null;
@@ -503,6 +615,9 @@ export function useSocket(params: UseSocketParams): void {
     updatePosition,
     closePosition,
     pushSignal,
+    setRuntimeModeFromSocket,
+    setBotStateFromSocket,
+    setAnalyzerStatus,
     setBotStatus,
     setBtcPrice,
     setHeartbeatStatus,

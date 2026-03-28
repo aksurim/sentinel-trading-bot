@@ -3,6 +3,353 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-28] — Replanejamento Estrategico BTC5M (Cerebro V2)
+
+**Tipo:** Melhoria de Processo + Diretriz Arquitetural
+
+**Causa raiz:**
+- Em DRY_RUN, o ciclo de analise seguia vivo, mas com predominio de `SKIP` por combinacao de `lag:viable` oscilante, limiar de delta inadequado e bloqueio por gates binarios na decisao final.
+
+**Solucao aplicada:**
+- Replanejamento formalizado no `CHECK_LIST.md` com bloco C6 por fases (0..5), cobrindo governanca, dados, decisao por score composto, execucao auditavel e validacao por gates 2h/24h/48h.
+- Diretriz operacional consolidada: Polymarket microestrutura como fonte primaria de execucao; Binance/oraculo como contexto de peso auxiliar.
+- Criado protocolo de mudanca com hipotese/metricas/GO-NO-GO/rollback em `docs/PROTOCOLO_RESOLUCAO_SABIA.md`.
+
+**Arquivos alterados:**
+- `CHECK_LIST.md`
+- `docs/PROTOCOLO_RESOLUCAO_SABIA.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Proibir ajuste ad-hoc sem hipotese, metrica, janela de teste e criterio de promocao.
+- Priorizar validacao objetiva por gates antes de qualquer liberacao de modo REAL.
+- Manter trilha de auditoria completa para toda decisao de entrada/rejeicao.
+
+## [2026-03-28] — Realinhamento de governanca para conclusao (Norte Cerebro BTC5M)
+
+**Tipo:** Melhoria de Processo + Governanca Operacional
+
+**Causa raiz:**
+- A trilha de conclusao para `5.2.15` estava distribuida em fases historicas amplas (especialmente dependencia de "Fase 6 completa"), gerando ambiguidade de gate e risco de reabrir frentes antigas sem impacto direto no objetivo de mercado unico.
+
+**Solucao aplicada:**
+- `CHECK_LIST.md` recebeu trilha canonica C0..C5 com ordem unica de execucao para fechamento do projeto com risco controlado.
+- `AGENT_CONTEXT.md` foi atualizado para refletir a trilha vigente e incluir `NORTE_CLAUDE_SOBRE_CEREBRO_BTC5M.md` na leitura obrigatoria.
+- `ROTEIRO_VALIDACAO_5.2.15.md` foi promovido para versao 2.0 com criterio GO/NO-GO alinhado a C0..C4, incluindo evidencias obrigatorias e rollback imediato.
+
+**Arquivos alterados:**
+- `CHECK_LIST.md`
+- `AGENT_CONTEXT.md`
+- `ROTEIRO_VALIDACAO_5.2.15.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Toda mudanca de diretriz de producao deve primeiro atualizar a trilha canonica no `CHECK_LIST.md`.
+- Gates de operacao real devem sempre referenciar evidencias objetivas (logs/queries/metricas), nunca macrofases genericas.
+- Qualquer novo "Norte" tecnico deve ser refletido simultaneamente em `AGENT_CONTEXT.md` e no roteiro de validacao ativo.
+
+## [2026-03-27] — P1: modo DRY_RUN ultra sensível (BTC 5min)
+
+**Tipo:** Ajuste Operacional de Teste (5.15.6 P1)
+
+**Objetivo:**
+- Maximizar geração de oportunidades em simulação para contratos de 5 minutos.
+
+**Ajustes aplicados (somente perfil DRY_RUN):**
+- `Btc5minStrategy` com ciclo mais curto (`BTC5MIN_CYCLE_INTERVAL_MS_DRYRUN=5000`).
+- `Signal1` com delta mínimo mais agressivo (`BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT_DRYRUN=0.01`).
+- `Signal4` com entrada até o fim do contrato mais permissiva (`BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER_DRYRUN=5`).
+- `LatencyMonitor` com lag mínimo reduzido (`LATENCY_MIN_VIABLE_MS_DRYRUN=150`).
+- `LatencyMonitor` com retenção de viabilidade para reduzir flicker entre monitor e ciclo (`LATENCY_VIABLE_HOLD_MS_DRYRUN=8000`).
+
+**Arquivos alterados:**
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+- `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+- `.env.example`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+## [2026-03-27] — P1: perfil sensível de entrada para DRY_RUN (BTC 5min)
+
+**Tipo:** Ajuste Operacional de Teste (5.15.6 P1)
+
+**Objetivo:**
+- Aumentar sensibilidade do motor em simulação para capturar mais oportunidades em contratos de 5 minutos.
+
+**Solução aplicada:**
+- `Btc5minAnalyzer` passou a usar thresholds configuráveis por modo:
+  - `Signal1` delta mínimo configurável (`real` vs `dry run`).
+  - `Signal4` mínimo de segundos para entrada configurável (`real` vs `dry run`).
+- `LatencyMonitorService` passou a usar lag mínimo específico para `DRY_RUN`.
+- Adicionados novos parâmetros no `configuration.ts`, `validation.schema.ts` e `.env.example`.
+
+**Config padrão aplicada para DRY_RUN:**
+- `BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT_DRYRUN=0.05`
+- `BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER_DRYRUN=20`
+- `LATENCY_MIN_VIABLE_MS_DRYRUN=350`
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+- `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `.env.example`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+## [2026-03-27] — P1: fallback de preço de referência no Signal1
+
+**Tipo:** Correção Funcional + Resiliência (5.15.6 P1)
+
+**Problema observado:**
+- Em ciclos com `lag:viable=true`, a análise ainda ficava em `SKIP` com motivo `Preco de referencia do contrato indisponivel.`
+
+**Solução aplicada:**
+- `resolveReferencePrice` no `Btc5minAnalyzer` ganhou cadeia de fallback:
+  1. `referencePrice` já presente no contexto;
+  2. enriquecimento imediato via Gamma por `marketId`;
+  3. abertura de candle Binance via `startsAt`;
+  4. fallback seguro para `btc:price:live` (Redis) quando fontes anteriores não estiverem disponíveis.
+- `resolveAnalyzeContext` passou a preservar `startsAt`/`referencePrice` do cache ao receber contexto parcial da estratégia.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+**Próxima validação operacional:**
+- Reteste curto verificando redução de `s1Reason="Preco de referencia do contrato indisponivel."` e transição para motivos de regra (`delta abaixo do limiar` / `tempo restante` / `lag`).
+
+## [2026-03-27] — P1: correção de SKIP por contexto de mercado no Analyzer
+
+**Tipo:** Correção Funcional (5.15.6 P1)
+
+**Problema observado:**
+- Mesmo com `lag:viable=true` em parte dos ciclos, o `analysis_done` seguia em `SKIP` por motivo:
+  - `Contexto de mercado nao encontrado para marketId=...`.
+
+**Causa raiz:**
+- O `Btc5minAnalyzer` dependia de lookup em Gamma por `marketId` em todo ciclo, podendo falhar durante troca de mercado/normalização de id e bloquear o Signal1.
+
+**Solução aplicada:**
+- `Btc5minStrategy` passou a enviar contexto completo do mercado ativo ao analyzer (`marketId`, `yesTokenId`, `noTokenId`, `endsAt`).
+- `Btc5minAnalyzer.analyze` passou a aceitar `string | MarketContext` e prioriza o contexto enviado pela estratégia.
+- Mantido fallback de lookup na Gamma para chamadas antigas por `marketId` simples.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+**Próxima validação operacional:**
+- Rodar nova janela curta com `LATENCY_MIN_DIVERGENCE_PCT=0.02` e verificar se desaparece o `s1Reason="Contexto de mercado nao encontrado..."`.
+
+## [2026-03-27] — P1: diagnóstico e destrave do gate `lag:viable`
+
+**Tipo:** Correção Funcional + Observabilidade (5.15.6 P1)
+
+**Problema observado:**
+- Estratégia `btc5min` com ciclos e análises vivas, porém `Signal1` travado em `SKIP` por `lag:viable=false` contínuo.
+
+**Solução aplicada:**
+- `LatencyMonitorService` passou a publicar diagnóstico estruturado em Redis (`lag:diagnostic`) e log objetivo `[CEREBRO:redis]` com motivo do gate.
+- Caminhos de indisponibilidade (sem mercado, sem preço BTC, sem midpoint, warmup) agora persistem motivo explícito em Redis.
+- Cálculo de viabilidade ficou mais robusto em baixa volatilidade com limiar efetivo adaptativo de divergência (`getEffectiveMinDivergencePct`).
+- `Btc5minAnalyzer` passou a ler `lag:diagnostic` para registrar motivo detalhado de `SKIP` no `Signal1`.
+- Defaults de latência ajustados para reduzir falso bloqueio inicial (`LATENCY_MIN_DIVERGENCE_PCT` em config/schema).
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+- `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+**Pendência para fechamento do P1:**
+- Evidência runtime (2h) mostrando ao menos transição pontual de `lag:viable=true` e impacto em `analysis_done`/`signal_published`.
+
+## [2026-03-27] — P0 instrumentacao por cycleId no fluxo da estrategia
+
+**Tipo:** Melhoria de Observabilidade (Gate 5.15.6 P0)
+
+**Objetivo operacional:**
+- Tornar o fluxo do "cerebro" rastreavel por ciclo para comprovar em runtime os eventos de analise, publicacao de sinal e paper trading.
+
+**Solucao aplicada:**
+- `Btc5minStrategy` agora gera `cycleId` por ciclo e registra logs estruturados:
+  - `[cycle_start]` com snapshot Redis (`btc:price:live`, `lag:viable`, `lag:current`, `oracle:update_probability`)
+  - `[analysis_done]` por conta/mercado com direcao, confianca e duracao da analise
+  - `[signal_published]` com `cycleId`, `signalId`, direcao e confianca
+  - `[cycle_end]` com contagem de analises/sinais e duracao total
+- `BotLog` de analise e publicacao passou a persistir `cycleId` para auditoria cruzada.
+- `DashboardGateway.emitPaperTrade` passou a logar explicitamente `[paper:trade]` no runtime do backend.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+
+**Validacao tecnica:**
+- `pnpm --filter backend build` ✅
+
+**Proximo passo de gate:**
+- Executar validacao P0 em runtime e comprovar em log os eventos `analysis_done`, `signal_published` e `paper:trade`.
+
+## [2026-03-27] — Triagem crítica da resposta do Mentor (cérebro silencioso)
+
+**Tipo:** Diagnóstico Operacional + Governança de Correção
+
+**Contexto:**
+- Foi recebida resposta técnica do Mentor com hipótese de bloqueio em cadeia no motor de decisão.
+- A equipe solicitou validação factual antes de aplicar novos patches de produção.
+
+**Classificação da triagem (estado atual):**
+
+1) **PROCEDE**
+- `btc5min.analyzer.ts`: `signal1=SKIP` força `analysis=SKIP` (gate crítico confirmado).
+- Se `lag:viable=false` e/ou `btc:price:live` indisponível, `Signal1` tende a manter a estratégia sem sinal publicável.
+- Logs de runtime mostraram cenário de cérebro silencioso (ausência de `Análise btc5min concluída` e `Sinal publicado` em janela crítica).
+
+2) **PROCEDE PARCIAL**
+- Hipótese de bloqueio no `BaseStrategy`: parcialmente refutada.
+  - `base.strategy.ts` confirma que `isStrategyRunning()` usa estado interno da estratégia e não consulta `BotRuntimeService`.
+  - O problema permanece na cadeia de decisão/sinal, não no loop base em si.
+
+3) **PENDENTE DE EVIDÊNCIA**
+- "`lag:viable` nunca é true": pendente de prova em runtime atual (código mostra gravação no `LatencyMonitorService`).
+- "`btc:price:live` ausente": pendente de prova em runtime atual (código mostra gravação no `BinanceWsService`).
+- Conta com `401` impactando ciclo: evidência operacional existe e segue item de higiene a confirmar no ambiente ativo.
+
+**Decisão de processo (antes de produção real):**
+- Aplicar fluxo P0/P1/P2 com evidência por logs de ciclo (com `cycleId`) antes de liberar janela 24h/48h.
+- Manter bloqueio de `5.2.15` até fechar os gates de simulação estável e observabilidade completa.
+
+**Rastreabilidade:**
+- `CHECK_LIST.md` atualizado com etapa `5.15.6` para execução controlada da triagem.
+
+## [2026-03-27] — Estratégia btc5min usa mercado ativo do PolyStream
+
+**Tipo:** Correção Funcional (Motor de Decisão)
+
+**Problema observado:**
+- `Btc5minStrategy` iniciava, porém repetia `Sem mercado elegível BTC 5m neste ciclo` mesmo com WS ativo e mercado em andamento.
+
+**Causa:**
+- Descoberta de mercado da estratégia dependia de variação de resposta da Gamma e podia não alinhar com o mercado já sincronizado no runtime.
+
+**Solução aplicada:**
+- `Btc5minStrategy.findActiveBtc5minMarkets()` agora usa primeiro o status atual de `PolyStreamService` (mercado/ativos já ativos no backend).
+- Mantido fallback para descoberta via Gamma caso status de runtime não esteja disponível.
+
+**Arquivo alterado:**
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+## [2026-03-27] — Correção de diagnóstico do motor + LED do cérebro (analisador)
+
+**Tipo:** Correção Funcional + Observabilidade
+
+**Problema observado:**
+- WS do orderbook ativo, mas sem geração de análise/sinal em ciclos recentes, causando percepção de bot "morto".
+
+**Causa provável corrigida:**
+- Filtro textual da estratégia `btc5min` não cobria explicitamente padrão curto `5m` na descoberta.
+
+**Solução aplicada:**
+- `Btc5minStrategy.isBtc5minText` passou a aceitar `5m` além de `5min` variantes.
+- Estratégia ganhou telemetria de saúde (`lastCycle`, `lastAnalysis`, `lastSignal`, `reason`) e aviso periódico quando não há mercado elegível.
+- `DashboardGateway` passou a emitir `analyzer:heartbeat`.
+- Frontend passou a consumir heartbeat e mostrar LED `CEREBRO` (`VIVO`/`MORTO`) na TopBar.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/backend/src/dashboard/dashboard.module.ts`
+- `apps/frontend/src/store/botStore.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-03-27] — Implementação inicial do gate 5.15.5 (controle ON/OFF + paper trading)
+
+**Tipo:** Melhoria Funcional + Governança Operacional
+
+**Entregas principais:**
+- Criado estado global de execução do bot no backend: `BOT_OFF | BOT_ON_SIMULACAO | BOT_ON_REAL`.
+- Executor passa a ignorar sinais quando bot está `BOT_OFF`.
+- Adicionado bloqueio de segurança: `BOT_ON_REAL` é rejeitado quando `DRY_RUN=true`.
+- Dashboard socket ganhou comando de alteração de estado do bot e status em tempo real.
+- Criada stream dedicada `paper:trade` para execuções simuladas.
+- TopBar recebeu botão global `LIGAR/DESLIGAR BOT` e badge persistente de estado (`BOT OFF` / `SIMULANDO` / `BOT REAL`).
+- LogTerminal recebeu filtro/aba de simulação com destaque visual para paper trades.
+
+**Arquivos alterados:**
+- `apps/backend/src/executor/bot-runtime.service.ts`
+- `apps/backend/src/executor/executor.module.ts`
+- `apps/backend/src/executor/executor.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/lib/socket.ts`
+- `apps/frontend/src/store/runtimeModeStore.ts`
+- `apps/frontend/src/store/logStore.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `apps/frontend/src/components/terminal/LogTerminal.tsx`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Pendência operacional intencional:**
+- Rodar soak test de 24h/48h para fechar o gate de estabilidade antes de operação real.
+
+## [2026-03-27] — Implementação inicial do gate 5.15.4 (DRY_RUN visível na Dashboard)
+
+**Tipo:** Melhoria Operacional + Observabilidade
+
+**O que foi entregue:**
+- Backend passou a expor modo operacional em Socket.io (`mode:status`) com payload de `DRY_RUN`.
+- Frontend passou a consumir `mode:status` e manter estado global de modo operacional.
+- TopBar passou a exibir badge persistente de modo (`MODO SIMULACAO` ou `CAPITAL REAL`).
+- SignalFeed passou a exibir marcação visual de execução em simulação vs real.
+- LogTerminal passou a destacar entradas de simulação (`DRY_RUN`) com selo visual.
+
+**Arquivos alterados:**
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `apps/frontend/src/components/dashboard/SignalFeed.tsx`
+- `apps/frontend/src/components/terminal/LogTerminal.tsx`
+- `apps/frontend/src/components/dashboard/GlobalSettings.tsx`
+- `apps/frontend/src/store/signalStore.ts`
+- `apps/frontend/src/store/logStore.ts`
+- `apps/frontend/src/store/runtimeModeStore.ts`
+- `CHECK_LIST.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Pendências para fechar 5.15.4:**
+- Verificação operacional de toggle em `/dashboard/settings` refletindo sem refresh manual em cenário real.
+- Evidência final (print/log) antes do desbloqueio de `5.2.15`.
+
 ## [2026-03-27] — Gate adicional antes de ordem real: DRY_RUN visível na Dashboard
 
 **Tipo:** Governança Operacional + Segurança de Execução

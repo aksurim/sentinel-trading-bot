@@ -18,7 +18,14 @@ Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarke
 | **Fase 6** | 🚧 20% | Dashboard: Componentes base implementados, erro React em renderização |
 | **Fase 7** | ⏳ 0% | Testes, Validação e Deploy |
 
-**Última atualização:** 2026-03-24 14:30 UTC
+**Última atualização:** 2026-03-28 11:40 UTC
+
+### 🧭 Trilha canônica de conclusão (produção)
+
+Para liberar operação real, seguir a ordem oficial do `CHECK_LIST.md`:
+`C0 (governança) -> C1 (cérebro) -> C2 (telemetria) -> C3 (simulação 2h/24h/48h) -> C4 (5.2.15)`.
+
+As fases históricas de expansão (ex.: multi-mercado, hardening amplo, deploy final) permanecem importantes, mas não substituem os gates de evidência operacional dessa trilha.
 
 ### 🔒 Gate pré-operação real (obrigatório)
 

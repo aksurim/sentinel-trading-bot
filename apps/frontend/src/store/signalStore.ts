@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 
 type SignalEventType = 'signal:new' | 'signal:executed';
+export type SignalExecutionMode = 'SIMULACAO' | 'REAL' | 'DESCONHECIDO';
 
 interface SignalEvent {
   id: string;
   accountId: string;
   type: SignalEventType;
   payload: unknown;
+  executionMode: SignalExecutionMode;
   createdAt: number;
 }
 

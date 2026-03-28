@@ -57,10 +57,24 @@ export default () => ({
   executor: {
     dryRun: process.env.DRY_RUN === 'true',
   },
+  btc5min: {
+    cycleIntervalMs: Number(process.env.BTC5MIN_CYCLE_INTERVAL_MS ?? 15000),
+    cycleIntervalMsDryRun: Number(process.env.BTC5MIN_CYCLE_INTERVAL_MS_DRYRUN ?? 5000),
+    signal1DeltaThresholdPct: Number(process.env.BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT ?? 0.15),
+    signal1DeltaThresholdPctDryRun: Number(
+      process.env.BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT_DRYRUN ?? 0.01,
+    ),
+    signal4MinSecondsToEnter: Number(process.env.BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER ?? 60),
+    signal4MinSecondsToEnterDryRun: Number(
+      process.env.BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER_DRYRUN ?? 5,
+    ),
+  },
   latency: {
     loopIntervalMs: Number(process.env.LATENCY_LOOP_INTERVAL_MS ?? 2000),
-    minDivergencePct: Number(process.env.LATENCY_MIN_DIVERGENCE_PCT ?? 0.1),
+    minDivergencePct: Number(process.env.LATENCY_MIN_DIVERGENCE_PCT ?? 0.02),
     minViableMs: Number(process.env.LATENCY_MIN_VIABLE_MS ?? 800),
+    minViableMsDryRun: Number(process.env.LATENCY_MIN_VIABLE_MS_DRYRUN ?? 150),
+    viableHoldMsDryRun: Number(process.env.LATENCY_VIABLE_HOLD_MS_DRYRUN ?? 8000),
     executionTimeMs: Number(process.env.LATENCY_EXECUTION_TIME_MS ?? 200),
     historySize: Number(process.env.LATENCY_HISTORY_SIZE ?? 100),
   },

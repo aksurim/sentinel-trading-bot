@@ -54,6 +54,18 @@ export const SignalFeed: React.FC = () => {
     }
   };
 
+  const getModeBadge = (mode: 'SIMULACAO' | 'REAL' | 'DESCONHECIDO'): { text: string; className: string } => {
+    if (mode === 'SIMULACAO') {
+      return { text: 'SIMULACAO', className: 'border-amber-700 bg-amber-500/10 text-amber-300' };
+    }
+
+    if (mode === 'REAL') {
+      return { text: 'REAL', className: 'border-red-700 bg-red-500/10 text-red-300' };
+    }
+
+    return { text: 'MODO ?', className: 'border-slate-700 bg-slate-500/10 text-slate-300' };
+  };
+
   return (
     <div className="flex flex-col h-full bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
       {/* Header */}
@@ -80,6 +92,7 @@ export const SignalFeed: React.FC = () => {
           ) : (
             recentSignals.map((signal) => {
               const status = getStatusBadge(signal.type);
+              const mode = getModeBadge(signal.executionMode);
               const timeAgo = getTimeAgo(signal.createdAt);
 
               return (
@@ -103,6 +116,9 @@ export const SignalFeed: React.FC = () => {
                   <div className="mt-1 flex items-center justify-between">
                     <span className={status.bgColor.includes('green') ? 'text-green-300' : 'text-amber-300'}>
                       {status.text}
+                    </span>
+                    <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${mode.className}`}>
+                      {mode.text}
                     </span>
                   </div>
                 </div>

@@ -32,6 +32,8 @@ Importante:
 ### Decisao operacional atual
 - Foco total em mercado unico (BTC 5m).
 - Upgrade para multi-mercado foi adiado para fase futura (6.7) apos estabilizacao completa.
+- Gate de producao segue trilha canonica do CHECK_LIST (`C0 -> C1 -> C2 -> C3 -> C4`).
+- `5.2.15` so pode ser liberado com evidencias de simulacao (2h, 24h, 48h) e auditoria de `priceSource='polymarket:midpoint'`.
 
 ---
 
@@ -128,10 +130,10 @@ Com base no estado atual (lag monitor + oracle tracker + orderbook + filtro de p
 ---
 
 ## Proximos passos sugeridos (validar se concorda)
-1. Fechar pendencias de verificacao da Fase 6.5 e 6.6.
-2. Executar protocolo de validacao 5.2.15 com risco minimo (1 operacao).
-3. Consolidar evidencias no log temporario e atualizar change log/checklist.
-4. So depois disso, discutir evolucao para multi-mercado (6.7).
+1. Fechar C1 (correcoes do cerebro) e C2 (telemetria minima obrigatoria).
+2. Executar C3 em camadas: T1-T5, janela 2h, depois 24h e 48h.
+3. Com evidencias consolidadas, executar C4 (`5.2.15`) com stake de $1 e operador presente.
+4. So depois disso, discutir C5 / evolucao multi-mercado (6.7).
 
 Se voce discordar da ordem, proponha uma sequencia melhor com justificativa tecnica.
 

@@ -59,7 +59,7 @@ export interface AnalyzeResult {
 }
 
 interface GammaMarketLike {
-  id: string;
+  id?: string | number;
   clobTokenIds?: string;
   outcomes?: string;
   endDate?: string;
@@ -100,15 +100,14 @@ export class Btc5minAnalyzer {
     this.binanceRestBaseUrl = 'https://api.binance.com';
   }
 
-  async analyze(marketId: string): Promise<AnalyzeResult> {
-    const trimmedMarketId = marketId.trim();
-    if (!trimmedMarketId) {
-      return this.skipResult('marketId vazio para analise.');
-    }
-
-    const marketContext = await this.getMarketContext(trimmedMarketId);
+  async analyze(marketInput: string | MarketContext): Promise<AnalyzeResult> {
+    const marketContext = await this.resolveAnalyzeContext(marketInput);
     if (!marketContext) {
-      return this.skipResult(`Contexto de mercado nao encontrado para marketId=${trimmedMarketId}.`);
+      const marketIdForLog =
+        typeof marketInput === 'string'
+          ? marketInput.trim()
+          : this.normalizeMarketId(marketInput.marketId) ?? 'n/a';
+      return this.skipResult(`Contexto de mercado nao encontrado para marketId=${marketIdForLog}.`);
     }
 
     const signal4 = this.calculateSignal4(marketContext.endsAt);
@@ -205,19 +204,75 @@ export class Btc5minAnalyzer {
     };
   }
 
+  private async resolveAnalyzeContext(marketInput: string | MarketContext): Promise<MarketContext | null> {
+    if (typeof marketInput === 'string') {
+      const trimmedMarketId = marketInput.trim();
+      if (!trimmedMarketId) {
+        return null;
+      }
+
+      return this.getMarketContext(trimmedMarketId);
+    }
+
+    const marketId = this.normalizeMarketId(marketInput.marketId);
+    const yesTokenId = typeof marketInput.yesTokenId === 'string' ? marketInput.yesTokenId.trim() : '';
+    const noTokenId = typeof marketInput.noTokenId === 'string' ? marketInput.noTokenId.trim() : '';
+    const endsAt = typeof marketInput.endsAt === 'string' ? marketInput.endsAt.trim() : '';
+
+    if (!marketId || !yesTokenId || !noTokenId || !endsAt) {
+      return null;
+    }
+
+    const resolved: MarketContext = {
+      marketId,
+      yesTokenId,
+      noTokenId,
+      endsAt,
+    };
+
+    const cached = this.marketContextCache.get(marketId)?.context;
+
+    if (typeof marketInput.startsAt === 'string' && marketInput.startsAt.trim().length > 0) {
+      resolved.startsAt = marketInput.startsAt;
+    } else if (cached?.startsAt) {
+      resolved.startsAt = cached.startsAt;
+    }
+
+    if (typeof marketInput.referencePrice === 'number' && Number.isFinite(marketInput.referencePrice)) {
+      resolved.referencePrice = marketInput.referencePrice;
+    } else if (typeof cached?.referencePrice === 'number' && Number.isFinite(cached.referencePrice)) {
+      resolved.referencePrice = cached.referencePrice;
+    }
+
+    this.marketContextCache.set(marketId, {
+      context: resolved,
+      cachedAt: Date.now(),
+    });
+
+    return resolved;
+  }
+
   private async calculateSignal1(marketContext: MarketContext): Promise<SignalResult> {
     // ===== Verificação crítica: lag viável? =====
     const lagViableStr = await this.redisService.get('lag:viable');
     const lagViable = lagViableStr === 'true';
 
     if (!lagViable) {
+      const lagCurrentRaw = await this.redisService.get('lag:current');
+      const lagCurrentMs = this.parseRedisJsonNumber(lagCurrentRaw);
+      const lagDiagnostic = await this.readLagDiagnostic();
+
       return {
         direction: 'SKIP',
         strength: 0,
-        reason: 'Latência insuficiente para entrada segura (lag:viable=false).',
+        reason:
+          lagDiagnostic?.reasonText ?? 'Latência insuficiente para entrada segura (lag:viable=false).',
         metadata: {
           lagViable,
-          reason: 'Lag abaixo do mínimo viável',
+          lagCurrentMs,
+          reason: lagDiagnostic?.reasonCode ?? 'lag_abaixo_minimo_viavel',
+          requiredLagMs: lagDiagnostic?.requiredLagMs ?? null,
+          marketSlug: lagDiagnostic?.marketSlug ?? null,
         },
       };
     }
@@ -239,17 +294,18 @@ export class Btc5minAnalyzer {
     // ===== Calcular delta =====
     const deltaPct = ((livePrice - referencePrice) / referencePrice) * 100;
     const deltaAbs = Math.abs(deltaPct);
-    const threshold = 0.15;
+    const threshold = this.getSignal1DeltaThresholdPct();
 
     if (deltaAbs < threshold) {
       return {
         direction: 'SKIP',
         strength: 0,
-        reason: 'Delta abaixo do limiar minimo de 0.15%.',
+        reason: `Delta abaixo do limiar minimo de ${threshold.toFixed(3)}%.`,
         metadata: {
           livePrice,
           referencePrice,
           deltaPct,
+          thresholdPct: threshold,
         },
       };
     }
@@ -465,13 +521,15 @@ export class Btc5minAnalyzer {
 
     const remainingSeconds = Math.floor((endsAtMs - Date.now()) / 1000);
 
-    if (remainingSeconds < 60) {
+    const minSecondsToEnter = this.getSignal4MinSecondsToEnter();
+
+    if (remainingSeconds < minSecondsToEnter) {
       return {
         strength: 0,
         confidenceMultiplier: 0,
         shouldSkip: true,
-        reason: 'Menos de 60 segundos restantes: nao entrar.',
-        metadata: { remainingSeconds },
+        reason: `Menos de ${minSecondsToEnter} segundos restantes: nao entrar.`,
+        metadata: { remainingSeconds, minSecondsToEnter },
       };
     }
 
@@ -543,7 +601,8 @@ export class Btc5minAnalyzer {
         }
 
         for (const market of eventEntry.markets ?? []) {
-          if (market.id !== marketId) {
+          const gammaMarketId = this.normalizeMarketId(market.id);
+          if (!gammaMarketId || gammaMarketId !== marketId) {
             continue;
           }
 
@@ -567,7 +626,7 @@ export class Btc5minAnalyzer {
           const referencePrice = this.toFiniteNumber(market.reference_price ?? market.referencePrice);
 
           return {
-            marketId,
+            marketId: gammaMarketId,
             yesTokenId,
             noTokenId,
             endsAt: endDate,
@@ -591,17 +650,42 @@ export class Btc5minAnalyzer {
       return marketContext.referencePrice as number;
     }
 
+    const freshContext = await this.fetchMarketContextFromGamma(marketContext.marketId);
+    if (freshContext) {
+      this.marketContextCache.set(marketContext.marketId, {
+        context: freshContext,
+        cachedAt: Date.now(),
+      });
+
+      if (Number.isFinite(freshContext.referencePrice)) {
+        return freshContext.referencePrice as number;
+      }
+
+      if (!marketContext.startsAt && freshContext.startsAt) {
+        marketContext.startsAt = freshContext.startsAt;
+      }
+    }
+
     if (!marketContext.startsAt) {
-      return Number.NaN;
+      return this.readLiveBtcPriceFallback();
     }
 
     const startsAtMs = Date.parse(marketContext.startsAt);
     if (!Number.isFinite(startsAtMs)) {
-      return Number.NaN;
+      return this.readLiveBtcPriceFallback();
     }
 
     const kline = await this.fetchOpenKlineAt(startsAtMs);
-    return kline?.open ?? Number.NaN;
+    if (kline && Number.isFinite(kline.open)) {
+      return kline.open;
+    }
+
+    return this.readLiveBtcPriceFallback();
+  }
+
+  private async readLiveBtcPriceFallback(): Promise<number> {
+    const livePriceRaw = await this.redisService.get('btc:price:live');
+    return this.parseRedisJsonNumber(livePriceRaw);
   }
 
   private async fetchOpenKlineAt(startTimeMs: number): Promise<BinanceKlineRow | null> {
@@ -787,6 +871,49 @@ export class Btc5minAnalyzer {
     return Number.NaN;
   }
 
+  private normalizeMarketId(value: unknown): string | null {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+
+    return null;
+  }
+
+  private getSignal1DeltaThresholdPct(): number {
+    const isDryRun = this.configService.get<boolean>('executor.dryRun') === true;
+    const key = isDryRun
+      ? 'btc5min.signal1DeltaThresholdPctDryRun'
+      : 'btc5min.signal1DeltaThresholdPct';
+    const fallback = isDryRun ? 0.01 : 0.15;
+    const value = this.configService.get<number>(key);
+
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+
+    return fallback;
+  }
+
+  private getSignal4MinSecondsToEnter(): number {
+    const isDryRun = this.configService.get<boolean>('executor.dryRun') === true;
+    const key = isDryRun
+      ? 'btc5min.signal4MinSecondsToEnterDryRun'
+      : 'btc5min.signal4MinSecondsToEnter';
+    const fallback = isDryRun ? 5 : 60;
+    const value = this.configService.get<number>(key);
+
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+      return Math.round(value);
+    }
+
+    return fallback;
+  }
+
   private average(values: number[]): number {
     if (values.length === 0) {
       return 0;
@@ -810,6 +937,46 @@ export class Btc5minAnalyzer {
     }
 
     return value;
+  }
+
+  private async readLagDiagnostic(): Promise<{
+    reasonCode: string;
+    reasonText: string;
+    requiredLagMs: number | null;
+    marketSlug: string | null;
+  } | null> {
+    const raw = await this.redisService.get('lag:diagnostic');
+    if (!raw) {
+      return null;
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as {
+        reason?: unknown;
+        requiredLagMs?: unknown;
+        marketSlug?: unknown;
+      };
+
+      const reasonCode = typeof parsed.reason === 'string' ? parsed.reason : 'lag_indisponivel';
+      const requiredLagMs =
+        typeof parsed.requiredLagMs === 'number' && Number.isFinite(parsed.requiredLagMs)
+          ? parsed.requiredLagMs
+          : null;
+      const marketSlug = typeof parsed.marketSlug === 'string' ? parsed.marketSlug : null;
+
+      const reasonText = requiredLagMs
+        ? `Latência não viável (${reasonCode}). Requer >= ${requiredLagMs}ms.`
+        : `Latência não viável (${reasonCode}).`;
+
+      return {
+        reasonCode,
+        reasonText,
+        requiredLagMs,
+        marketSlug,
+      };
+    } catch {
+      return null;
+    }
   }
 
   private emptySignal(reason: string): SignalResult {

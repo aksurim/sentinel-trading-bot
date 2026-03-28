@@ -7,36 +7,39 @@ Este protocolo valida a execução de uma ordem REAL na Polymarket com capital v
 
 ---
 
-## 📌 DECISÃO OPERACIONAL (2026-03-24)
+## 📌 DECISAO OPERACIONAL (ATUALIZADA 2026-03-28)
 
-**Esta validação será executada APÓS Fase 6 estar completa.**
+**Esta validacao sera executada apos fechamento da trilha canonica C0..C4 do CHECK_LIST.**
 
-**Razão:** Monitorar visualmente a execução da ordem na Dashboard em tempo real.
+**Nao depende de "Fase 6 completa" como macro-etapa.**
+Depende de evidencias objetivas de:
+1. C0: governanca alinhada
+2. C1: cerebro BTC5M com entradas robustas
+3. C2: telemetria auditavel
+4. C3: simulacao validada (T1-T5, 2h, 24h, 48h)
+5. C4: checklist final de seguranca para 1 ordem real
 
-**Sequência:**
-1. ✅ Fase 5 — Estratégia BTC 5min (COMPLETA)
-2. ⏳ Fase 6 — Dashboard Completo (EM DESENVOLVIMENTO)
-3. 🔄 Validação 5.2.15 — Ordem Real (APÓS Fase 6)
-
-**Benefício:**
-- Acompanhar entrada e saída da posição em tempo real
-- Monitorar LatencyPanel durante a transação
-- Visualizar P&L atualizado no painel de posições
-- Registrar melhorias necessárias na UI baseado na experiência real
+**Beneficio:**
+- libera producao com criterio tecnico verificavel;
+- reduz risco de regressao por dependencia de fase historica ampla;
+- preserva backlog de UX/performance sem travar validacao operacional.
 
 ---
 
-## PASSO 1: PRÉ-REQUISITOS (VERIFICAR ANTES)
+## PASSO 1: PRE-REQUISITOS (VERIFICAR ANTES)
 
-- [ ] Fase 6 Dashboard está COMPLETA e funcional
+- [ ] C0..C3 concluidos e registrados no `CHANGE_LOG.md`
 - [ ] DRY_RUN está **DESATIVADO** no .env (DRY_RUN=false)
 - [ ] MAX_POSITION_USDC = 1 (confirmado em .env)
+- [ ] MAX_DAILY_LOSS_USDC = 5 (confirmado em .env)
 - [ ] Conta principal está **ATIVA** no banco de dados
 - [ ] Saldo USDC.e na wallet ≥ $5 (para margem de segurança)
 - [ ] HeartbeatService está rodando (verificar logs)
 - [ ] BinanceWsService conectado (preço BTC ao vivo)
 - [ ] PolymarketWsService conectado (recebendo price_change)
 - [ ] RiskService e ExecutorService estão iniciados
+- [ ] Nenhum log contem segredos/headers sensiveis CLOB
+- [ ] Operador disponivel para monitorar as primeiras 2 horas
 
 **Comando para verificar pré-requisitos:**
 ```bash
@@ -89,7 +92,7 @@ psql $DATABASE_URL -c "SELECT id, accountId, marketId, side, entryPrice, size, s
 
 ---
 
-## PASSO 4: AGUARDAR SINAL COM CONFIANÇA ≥ 0.8
+## PASSO 4: AGUARDAR SINAL COM CONFIANCA >= 0.8
 
 **Tempo estimado: 5–30 minutos** (depende de quando um mercado BTC 5min fica ativo com sinal forte)
 
@@ -108,6 +111,11 @@ psql $DATABASE_URL -c "SELECT id, accountId, marketId, side, entryPrice, size, s
 - Status do sinal deve ser EXECUTADO (verde)
 
 Se confiança < 0.65: Nenhum sinal será executado. Aguarde outro ciclo.
+
+Antes de aceitar a execucao, confirmar no runtime:
+- `priceSource='polymarket:midpoint'`
+- `midpointAtDecision` preenchido
+- `feeRateBps` dinamico preenchido
 
 ---
 
@@ -159,6 +167,7 @@ ORDER BY openedAt DESC LIMIT 1;
 - Trade.status = "EXECUTED"
 - Position.status = "OPEN"
 - Timestamps recentes (< 10 segundos atrás)
+- Metadata de trade com `priceSource='polymarket:midpoint'`
 
 ---
 
@@ -204,6 +213,10 @@ Se tudo passou:
 4. ❌ HeartbeatService com erros 401 → credenciais inválidas
 5. ❌ WebSocket desconectado por > 30 segundos → sem dados em tempo real
 6. ❌ Dashboard não atualiza em tempo real → problema Socket.io
+7. ❌ Daily loss > $3 em janela de 24h
+8. ❌ 3 erros 401 consecutivos
+9. ❌ Qualquer trade/paper trade com `priceSource != polymarket:midpoint`
+10. ❌ Redis desconectado por > 30s durante operacao
 
 **Se qualquer um desses ocorrer:**
 ```bash
@@ -214,9 +227,9 @@ DRY_RUN=true
 
 ---
 
-## 📋 CHECKLIST FINAL
+## 📋 CHECKLIST FINAL (GO/NO-GO)
 
-- [ ] Fase 6 Dashboard está completa e funcional
+- [ ] C0..C3 concluídos com evidência no CHANGE_LOG
 - [ ] Pré-requisitos verificados (todos os terminais)
 - [ ] BinanceWsService + PolymarketWsService + HeartbeatService rodando
 - [ ] DRY_RUN=false confirmado no .env
@@ -231,6 +244,7 @@ DRY_RUN=true
 - [ ] DRY_RUN=true reativado
 - [ ] CHECK_LIST.md atualizado com resultado
 - [ ] Git commit e push
+- [ ] Registro de GO/NO-GO anexado no CHANGE_LOG com IDs de Trade/Position/BotLog
 
 ---
 
@@ -245,12 +259,12 @@ DRY_RUN=true
 
 ---
 
-**Status:** ⏸️ AGUARDANDO FASE 6 (Dashboard) estar pronta
+**Status:** ⏸️ AGUARDANDO fechamento da trilha C0..C4
 
-**Próximo passo:** Implementar Fase 6 — Dashboard Completo
+**Próximo passo:** concluir C1/C2/C3 e coletar evidências operacionais
 
 ---
 
-*Roteiro versão 1.0 — 2026-03-24*
-*Decisão: Validação 5.2.15 após Fase 6 para monitoramento visual em Dashboard*
+*Roteiro versão 2.0 — 2026-03-28*
+*Decisao: Validacao 5.2.15 apos trilha canonica C0..C4 (Norte Cerebro BTC5M)*
 

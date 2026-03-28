@@ -691,6 +691,7 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
     const normalized = `${marketSlug} ${marketQuestion ?? ''}`.toLowerCase();
     const hasBitcoin = normalized.includes('bitcoin') || normalized.includes('btc');
     const hasFiveMinute =
+      normalized.includes('5m') ||
       normalized.includes('5min') ||
       normalized.includes('5-min') ||
       normalized.includes('5 min') ||

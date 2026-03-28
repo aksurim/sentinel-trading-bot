@@ -8,6 +8,7 @@ import { StrategiesModule } from '../strategies/strategies.module';
 import { HeartbeatService } from './heartbeat.service';
 import { RiskService } from './risk.service';
 import { ExecutorService } from './executor.service';
+import { BotRuntimeService } from './bot-runtime.service';
 
 @Module({
   imports: [
@@ -18,8 +19,8 @@ import { ExecutorService } from './executor.service';
     forwardRef(() => DashboardModule),
     forwardRef(() => StrategiesModule),
   ],
-  providers: [HeartbeatService, RiskService, ExecutorService],
-  exports: [HeartbeatService, RiskService, ExecutorService],
+  providers: [HeartbeatService, RiskService, ExecutorService, BotRuntimeService],
+  exports: [HeartbeatService, RiskService, ExecutorService, BotRuntimeService],
 })
 export class ExecutorModule {}
 

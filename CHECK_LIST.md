@@ -7,6 +7,84 @@
 
 ---
 
+## TRILHA CANONICA DE CONCLUSAO (NORTE CEREBRO BTC5M) — 2026-03-28
+
+> Este bloco passa a ser a ordem operacional oficial para concluir o projeto com risco controlado.
+> As fases historicas (6/7/8/9) continuam como backlog, mas **nao bloqueiam** o gate `5.2.15` se nao estiverem explicitamente referenciadas abaixo.
+
+### C0 — Preflight de Governanca (obrigatorio)
+- [ ] Confirmar leitura obrigatoria: `REGRAS_PROJETO.md` -> `BLUEPRINT.md` -> `CHECK_LIST.md` -> `AGENT_CONTEXT.md`
+- [ ] Confirmar fonte tecnica mandatória: `NORTE_CLAUDE_SOBRE_CEREBRO_BTC5M.md`
+- [ ] Confirmar no `CHANGE_LOG.md` a classificacao factual do diagnostico (PROCEDE / PROCEDE PARCIAL / PENDENTE)
+
+### C1 — Implementacao tecnica prioritaria do Cerebro (entrada robusta)
+- [ ] `btc5min.analyzer.ts`: eliminar REST redundante no ciclo (Signal2 via Redis; Signal3 e token filter via cache WS Polymarket)
+- [ ] `btc5min.analyzer.ts`: garantir comportamento resiliente de warm-up para `lag:viable` sem cegar ciclos iniciais
+- [ ] `btc5min.strategy.ts`: adicionar gate de execucao (spread + breakeven) antes de `publishSignal`
+- [ ] `btc5min.strategy.ts`: manter `RiskService.validate()` como etapa obrigatoria e intocavel
+- [ ] `configuration.ts` + `validation.schema.ts` + `.env.example`: consolidar parametros novos de spread/liquidez/saidas
+
+### C2 — Telemetria minima obrigatoria (auditabilidade)
+- [ ] Garantir `cycleId` em logs de ciclo (`analysis_done`, `signal_published`, `paper:trade`)
+- [ ] Garantir em logs TRADE: `priceSource='polymarket:midpoint'`, `midpointAtDecision`, `feeRateBps`
+- [ ] Sanitizar logs para nao expor headers/segredos (`POLY_API_KEY`, `POLY_SIGNATURE`, `POLY_PASSPHRASE`, `privateKey`)
+
+### C3 — Validacao operacional em camadas (GO/NO-GO)
+- [ ] T1-T5 (<30 min): Redis population, analise inicial, Signal2 sem REST, gate de spread, prova de fonte
+- [ ] Janela 2h: cerebro vivo, analises recorrentes e pelo menos 1 paper trade
+- [ ] Janela 24h: estabilidade sem restart manual, taxa de paper trade >= 1/h, lag viavel >= 70%
+- [ ] Janela 48h: trades auditaveis, acuracia >= 52%, PnL liquido >= -$5, drawdown < 30%
+
+### C4 — Gate final 5.2.15 (1 ordem real de $1)
+- [ ] Confirmar todos os criterios do `ROTEIRO_VALIDACAO_5.2.15.md` (versao alinhada ao Norte)
+- [ ] Executar 1 ordem real assistida com operador presente por 2h
+- [ ] Registrar evidencias no `CHANGE_LOG.md` e marcar itens correspondentes neste checklist
+
+### C5 — Backlog pos-go-live (nao bloqueante para 5.2.15)
+- [ ] Manter `FASE 6.7` (evolucao multi-mercado) como proxima frente apos estabilidade do mercado unico
+- [ ] Manter `FASE 7/8/9` como trilha de expansao/hardening/deploy, sem reabrir gates ja validados
+
+### C6 — Replanejamento Estrategico Cerebro BTC5M (Polymarket)
+
+> Bloco complementar de execucao para evitar ajustes ad-hoc e manter trilha objetiva de validacao antes do modo real.
+
+#### FASE 0 — Governanca e congelamento
+- [ ] Congelar patches oportunistas sem hipotese formal (`REGRAS_PROJETO.md`)
+- [ ] Definir baseline imutavel (branch/tag): `baseline_pre_brain_v2`
+- [ ] Registrar escopo: mercado alvo = BTC UP/DOWN 5m na Polymarket
+- [ ] Confirmar modo de trabalho: `DRY_RUN` obrigatorio ate passar todos os gates
+
+#### FASE 1 — Plano de dados (source of truth)
+- [ ] Inventariar fontes reais coletadas (Polymarket, Binance, Oracle, Redis, DB)
+- [ ] Classificar variaveis por papel: primarias de execucao, contextuais e risco/estado
+- [ ] Remover dependencia de gate unico binario para decisao final
+
+#### FASE 2 — Cerebro V2 (decisao)
+- [ ] Implementar score composto (sem gate binario central): microprice edge, imbalance, spread/liquidez, momentum curto e contexto externo com peso menor
+- [ ] Definir regras intramercado: ENTRY/EXIT multiplas por mercado
+- [ ] Modelar estado da posicao (abrir/fechar/parcial/reentrada)
+- [ ] Tornar stop/take/time-stop obrigatorios
+
+#### FASE 3 — Execucao DRY_RUN auditavel
+- [ ] Garantir trilha completa por sinal: features, score, motivo de decisao e motivo de rejeicao
+- [ ] Registrar paper trades (entry/exit/pnl/fee/slippage simulado)
+- [ ] Exibir LED de status no front: "Cerebro vivo" e "Cerebro operando"
+
+#### FASE 4 — Validacao por gates
+- [ ] Gate A (2h): cerebro emitindo decisoes nao-SKIP com consistencia
+- [ ] Gate B (24h): >= N paper trades + PnL liquido nao-negativo
+- [ ] Gate C (48h): estabilidade + drawdown controlado + qualidade de execucao
+- [ ] Somente apos Gate C: preparar modo REAL com micro-lote (`1 USDC`)
+
+#### FASE 5 — Pre-real
+- [ ] Validar kill-switch
+- [ ] Validar limites de perda diaria
+- [ ] Executar 1 trade real controlado e auditado
+- [ ] Revisao final de seguranca
+- [ ] Aplicar o protocolo `docs/PROTOCOLO_RESOLUCAO_SABIA.md` em toda alteracao de producao
+
+---
+
 ## FASE 1 — FUNDAÇÃO DO PROJETO
 
 ### 1.1 — Monorepo Setup
@@ -298,11 +376,11 @@
 
   📋 Roteiro: ROTEIRO_VALIDACAO_5.2.15.md na raiz do projeto
 
-  ⏸️ DECISÃO OPERACIONAL (2026-03-24):
-     Aguardar FASE 6 (Dashboard) estar pronta ANTES de executar validação real.
-     Motivo: Monitorar visualmente na dashboard durante execução da ordem.
-     Sequência original: Fase 6 → depois validar 5.2.15
-     Risco: até $1 USDC (valor mínimo de operação)
+  ⏸️ DECISAO OPERACIONAL (ATUALIZADA 2026-03-28):
+     A validacao real nao depende mais de "Fase 6 completa" como macro-etapa.
+     O desbloqueio ocorre somente quando a TRILHA CANONICA (C0..C4) estiver validada,
+     com evidencias de telemetria, simulação 24h/48h e gate de seguranca do 5.2.15.
+     Risco operacional controlado: ate $1 USDC (stake minimo).
 
   🔒 GATE ATUALIZADO (2026-03-25 — NORTE_ARQUITETURAL):
      Antes de 5.2.15, executar obrigatoriamente as etapas 5.14 (correções críticas)
@@ -503,14 +581,52 @@ Objetivo arquitetural:
 Objetivo operacional:
 - antes de qualquer ordem real, o operador precisa ver claramente na Dashboard quando o bot está em `DRY_RUN=true` e quando está em `DRY_RUN=false`.
 
-- [ ] Backend: expor estado atual de `DRY_RUN` em evento de socket para Dashboard (ou payload equivalente já existente)
-- [ ] Frontend: exibir badge global persistente quando `DRY_RUN=true` (ex.: "MODO SIMULAÇÃO")
-- [ ] Frontend: exibir badge global persistente quando `DRY_RUN=false` (ex.: "CAPITAL REAL")
-- [ ] Frontend: em `SignalFeed`, distinguir visualmente sinais executados em simulação vs execução real
-- [ ] Frontend: em `LogTerminal`, evidenciar entradas `DRY_RUN` com marcação operacional clara
+- [x] Backend: expor estado atual de `DRY_RUN` em evento de socket para Dashboard (ou payload equivalente já existente)
+- [x] Frontend: exibir badge global persistente quando `DRY_RUN=true` (ex.: "MODO SIMULAÇÃO")
+- [x] Frontend: exibir badge global persistente quando `DRY_RUN=false` (ex.: "CAPITAL REAL")
+- [x] Frontend: em `SignalFeed`, distinguir visualmente sinais executados em simulação vs execução real
+- [x] Frontend: em `LogTerminal`, evidenciar entradas `DRY_RUN` com marcação operacional clara
 - [ ] **Verificar:** alternar DRY_RUN em `/dashboard/settings` reflete no layout principal sem refresh manual
 - [ ] **Verificar:** operador identifica o modo atual (simulação/real) em menos de 2 segundos
 - [ ] **Verificar:** registrar evidência (print/log) do modo DRY_RUN antes de liberar `5.2.15`
+
+### 5.15.5 — Gate Pré-Operação: Ação do Bot (ON/OFF) + Paper Trading Auditável (24h–48h)
+
+Objetivo operacional:
+- sair do estado "apenas observabilidade" para "execução simulada controlada", usando dados reais da Polymarket, com trilha auditável antes de qualquer operação com capital real.
+
+- [x] Backend: criar estado global de execução do bot (`BOT_OFF` | `BOT_ON_SIMULACAO` | `BOT_ON_REAL`)
+- [x] Backend: bloquear processamento de sinais/executor quando `BOT_OFF`
+- [x] Backend: expor API/Socket para alternar estado do bot com confirmação operacional
+- [x] Frontend: adicionar botão global `LIGAR/DESLIGAR BOT` com status em tempo real na dashboard
+- [x] Frontend: exibir badge persistente de estado (`BOT OFF`, `SIMULANDO`, `REAL`) separado do badge de conexão
+- [x] Backend: em `BOT_ON_SIMULACAO`, registrar execuções simuladas baseadas em mercado real (orderbook/midpoint Polymarket)
+- [x] Backend: calcular e persistir ledger de simulação com campos mínimos por evento: `timestamp(hh:mm:ss)`, `acao(COMPRA/VENDA)`, `preco`, `quantidade`, `saldo`
+- [x] DashboardGateway: emitir stream dedicada de paper trading para a UI (ex.: `paper:trade`)
+- [x] Frontend: criar aba/filtro no `LogTerminal` para "Simulação" com cor destacada
+- [x] Frontend: mostrar no terminal (em ordem temporal) `hora | COMPRA | VENDA | saldo` com destaque visual
+- [x] Frontend: adicionar LED de saúde do analisador ("cérebro") na TopBar (`VIVO`/`MORTO`)
+- [ ] **Verificar:** com bot ligado em simulação, há eventos contínuos e coerentes no terminal sem travar a UI
+- [ ] **Verificar:** com bot desligado, novos sinais não geram execuções simuladas nem reais
+- [ ] **Verificar:** rodar simulação contínua por 24h sem restart manual e sem perda de trilha de eventos
+- [ ] **Verificar:** estender para 48h e registrar evidência final no `CHANGE_LOG.md`
+- [ ] Gate final: só após 24h–48h estáveis liberar `5.2.15` (operação real)
+
+### 5.15.6 — Triagem do Diagnóstico do Mentor (cérebro silencioso)
+
+Objetivo operacional:
+- consolidar o diagnóstico do Mentor em fatos comprovados vs hipóteses, sem pular validação objetiva, para direcionar correção de produção com risco controlado.
+
+- [x] Revisar `apps/backend/src/strategies/base.strategy.ts` e confirmar que `isStrategyRunning()` depende apenas de estado interno da estratégia (não do `BotRuntimeService`)
+- [x] Revisar `apps/backend/src/strategies/btc5min/btc5min.analyzer.ts` e confirmar gate crítico: `signal1=SKIP` força análise final `SKIP`
+- [x] Revisar `apps/backend/src/polymarket/binance-ws.service.ts` e confirmar escrita de `btc:price:live` no Redis
+- [x] Revisar `apps/backend/src/strategies/btc5min/latency-monitor.service.ts` e confirmar escrita de `lag:viable` no Redis
+- [x] Registrar no `CHANGE_LOG.md` classificação do diagnóstico (`PROCEDE` / `PROCEDE PARCIAL` / `PENDENTE DE EVIDÊNCIA`)
+- [x] P0 (instrumentação): adicionar logs de ciclo/redis/análise por `cycleId` no fluxo da estratégia
+- [ ] P0 (validação): comprovar em log de runtime os eventos `analysis_done`, `signal_published`, `paper:trade`
+- [ ] P1 (higiene operacional): isolar/desativar conta com credencial inválida (`401`) durante janela de simulação
+- [ ] P1 (simulação): validar 2h contínuas com cérebro vivo e emissão de sinais/paper trades
+- [ ] P2 (produção): só avançar para 24h/48h quando P0/P1 estiverem estáveis
 
 ---
 

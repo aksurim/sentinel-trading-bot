@@ -52,3 +52,7 @@ export function disconnectDashboardSocket(): void {
   socketKey = null;
 }
 
+export function getCurrentDashboardSocket(): Socket | null {
+  return socketInstance;
+}
+

@@ -61,9 +61,18 @@ export const validationSchema = Joi.object({
 
   DRY_RUN: Joi.boolean().default(false),
 
+  BTC5MIN_CYCLE_INTERVAL_MS: Joi.number().integer().min(1000).default(15000),
+  BTC5MIN_CYCLE_INTERVAL_MS_DRYRUN: Joi.number().integer().min(1000).default(5000),
+  BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT: Joi.number().min(0.01).max(1).default(0.15),
+  BTC5MIN_SIGNAL1_DELTA_THRESHOLD_PCT_DRYRUN: Joi.number().min(0.001).max(1).default(0.01),
+  BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER: Joi.number().integer().min(5).default(60),
+  BTC5MIN_SIGNAL4_MIN_SECONDS_TO_ENTER_DRYRUN: Joi.number().integer().min(1).default(5),
+
   LATENCY_LOOP_INTERVAL_MS: Joi.number().integer().min(500).default(2000),
-  LATENCY_MIN_DIVERGENCE_PCT: Joi.number().positive().default(0.1),
+  LATENCY_MIN_DIVERGENCE_PCT: Joi.number().positive().default(0.02),
   LATENCY_MIN_VIABLE_MS: Joi.number().integer().min(100).default(800),
+  LATENCY_MIN_VIABLE_MS_DRYRUN: Joi.number().integer().min(50).default(150),
+  LATENCY_VIABLE_HOLD_MS_DRYRUN: Joi.number().integer().min(0).default(8000),
   LATENCY_EXECUTION_TIME_MS: Joi.number().integer().min(1).default(200),
   LATENCY_HISTORY_SIZE: Joi.number().integer().min(10).max(500).default(100),
 });

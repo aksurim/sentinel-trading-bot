@@ -57,7 +57,9 @@ Ordem de leitura ao iniciar sessão:
   1. REGRAS_PROJETO.md
   2. BLUEPRINT.md
   3. CHECK_LIST.md
-  4. docs\polymarket\INDEX.md
+  4. AGENT_CONTEXT.md
+  5. NORTE_CLAUDE_SOBRE_CEREBRO_BTC5M.md
+  6. docs\polymarket\INDEX.md
 
 ---
 
@@ -163,13 +165,18 @@ Regra de implementação para o agente:
 
 ## FASE ATUAL
 
-Consultar CHECK_LIST.md → iniciar pelo primeiro item não marcado com [x].
+Consultar CHECK_LIST.md -> iniciar pelo primeiro item nao marcado com [x].
 
-Gate operacional vigente (NORTE_ARQUITETURAL):
-1. Executar primeiro `5.14` (correções críticas no Executor/DRY_RUN/auditoria).
-2. Depois executar `5.15` (visibilidade de orderbook Polymarket no frontend).
-3. Concluir `5.15.4` (visibilidade explícita de DRY_RUN na Dashboard).
-4. Só então desbloquear `5.2.15` com `DRY_RUN=false`.
+Trilha oficial vigente (NORTE CEREBRO BTC5M / 2026-03-28):
+1. C0: preflight de governanca e alinhamento documental.
+2. C1: correcoes cirurgicas do cerebro (Analyzer + Strategy + Config).
+3. C2: telemetria minima obrigatoria com auditoria de fonte de preco.
+4. C3: validacao operacional em camadas (T1-T5, 2h, 24h, 48h).
+5. C4: gate final do `5.2.15` (1 ordem real de $1 com operador presente).
+6. C5: backlog pos-go-live (Fase 6.7/7/8/9) sem bloquear conclusao do mercado unico.
+
+Regra de desbloqueio:
+- `5.2.15` so pode ser executado apos evidencias de C0..C4 no `CHANGE_LOG.md`.
 
 Alerta operacional atual (2026-03-25):
 - Em rollover do BTC 5min, orderbook pode ficar estático se a troca de token/mercado não ocorrer automaticamente.

@@ -12,12 +12,14 @@
 import { create } from 'zustand';
 
 export type LogLevel = 'INFO' | 'WARN' | 'ERROR' | 'TRADE';
-export type LogFilter = 'ALL' | 'TRADE' | 'ERROR' | 'WARN';
+export type LogFilter = 'ALL' | 'TRADE' | 'ERROR' | 'WARN' | 'SIMULACAO';
 
 export interface BotLog {
   id: string;
   level: LogLevel;
   message: string;
+  dryRun?: boolean;
+  channel?: 'GENERAL' | 'PAPER';
   timestamp: number;
 }
 
@@ -75,6 +77,10 @@ export const useLogStore = create<LogStore>((set, get) => ({
     
     if (filter === 'ALL') {
       return logs;
+    }
+
+    if (filter === 'SIMULACAO') {
+      return logs.filter((log) => log.dryRun || log.channel === 'PAPER');
     }
     
     return logs.filter((log) => log.level === filter);

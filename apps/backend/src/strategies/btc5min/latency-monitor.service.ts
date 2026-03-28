@@ -69,11 +69,15 @@ export interface LagDataView {
 export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(LatencyMonitorService.name);
   private lastRecoverableLogAtMs = 0;
+  private lastViabilityState: boolean | null = null;
+  private lastViabilityLogAtMs = 0;
+  private lastViableUntilMs = 0;
 
   private loopTimer: NodeJS.Timeout | null = null;
   private lastSample: LagSamplePoint | null = null;
   private activeMarketCache: { market: ActiveLatencyMarket; expiresAtMs: number } | null = null;
   private readonly measurements: LatencyMeasurement[] = [];
+  private readonly recentBinanceDeltasPct: number[] = [];
 
   private sessionMinLagMs = Number.POSITIVE_INFINITY;
   private sessionMaxLagMs = 0;
@@ -171,13 +175,13 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
   private async executeCycle(): Promise<void> {
     const market = await this.getActiveMarket();
     if (!market) {
-      await this.safeRedisSet('lag:viable', 'false', 10);
+      await this.persistUnavailableLagState('sem_mercado_ativo');
       return;
     }
 
     const livePrice = await this.getLiveBtcPrice();
     if (!Number.isFinite(livePrice)) {
-      await this.safeRedisSet('lag:viable', 'false', 10);
+      await this.persistUnavailableLagState('btc_price_live_indisponivel', market.marketSlug);
       return;
     }
 
@@ -188,7 +192,7 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
     if (!Number.isFinite(midpoint)) {
       this.activeMarketCache = null;
-      await this.safeRedisSet('lag:viable', 'false', 10);
+      await this.persistUnavailableLagState('midpoint_indisponivel', market.marketSlug);
       return;
     }
     const nowMs = Date.now();
@@ -200,8 +204,7 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
         timestampMs: nowMs,
       };
 
-      await this.safeRedisSet('lag:current', '0', 60);
-      await this.safeRedisSet('lag:viable', 'false', 10);
+      await this.persistUnavailableLagState('warmup_primeira_amostra', market.marketSlug);
       return;
     }
 
@@ -214,22 +217,43 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
     const binanceDeltaPct = this.absoluteDeltaPct(previousSample.binancePrice, livePrice);
     const midpointDeltaPct = this.absoluteDeltaPct(previousSample.midpoint, midpoint);
-    const divergencePct = Math.max(0, binanceDeltaPct - midpointDeltaPct);
+    this.trackBinanceDelta(binanceDeltaPct);
 
-    if (binanceDeltaPct < this.getMinDivergencePct()) {
-      const lagMs = this.estimateResidualLagMs(binanceDeltaPct, midpointDeltaPct);
-      await this.persistLagState(lagMs, market.marketSlug, binanceDeltaPct, nowMs);
+    const minDivergencePct = this.getEffectiveMinDivergencePct();
+    // O midpoint do token (0..1) pode oscilar em escala muito diferente do BTC spot.
+    // Para o gate de viabilidade do Sinal 1, usamos a variação do BTC como proxy primário.
+    const divergencePct = Math.max(0, binanceDeltaPct);
+
+    if (binanceDeltaPct < minDivergencePct) {
+      const lagMs = this.estimateResidualLagMs(binanceDeltaPct, minDivergencePct);
+      await this.persistLagState(
+        lagMs,
+        market.marketSlug,
+        binanceDeltaPct,
+        midpointDeltaPct,
+        minDivergencePct,
+        nowMs,
+      );
       return;
     }
 
-    const lagMs = this.estimateLagMs(divergencePct);
-    await this.persistLagState(lagMs, market.marketSlug, binanceDeltaPct, nowMs);
+    const lagMs = this.estimateLagMs(divergencePct, minDivergencePct);
+    await this.persistLagState(
+      lagMs,
+      market.marketSlug,
+      binanceDeltaPct,
+      midpointDeltaPct,
+      minDivergencePct,
+      nowMs,
+    );
   }
 
   private async persistLagState(
     lagMs: number,
     marketSlug: string,
     btcDeltaPct: number,
+    midpointDeltaPct: number,
+    minDivergencePct: number,
     nowMs: number,
   ): Promise<void> {
     const roundedLag = Math.max(0, Math.round(lagMs));
@@ -257,8 +281,85 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     );
 
     const requiredLagMs = this.getRequiredLagMs();
-    const isViable = roundedLag >= requiredLagMs;
+    const holdMs = this.getViableHoldMs();
+    const currentlyViable = roundedLag >= requiredLagMs;
+    if (currentlyViable && holdMs > 0) {
+      this.lastViableUntilMs = nowMs + holdMs;
+    }
+
+    const isViable = currentlyViable || nowMs <= this.lastViableUntilMs;
     await this.safeRedisSet('lag:viable', isViable ? 'true' : 'false', 10);
+
+    const diagnostic = {
+      isViable,
+      lagMs: roundedLag,
+      requiredLagMs,
+      reason: currentlyViable ? 'lag_viavel' : isViable ? 'lag_viavel_hold' : 'lag_abaixo_minimo',
+      marketSlug,
+      btcDeltaPct,
+      midpointDeltaPct,
+      minDivergencePct,
+      configuredMinDivergencePct: this.getMinDivergencePct(),
+      holdMs,
+      updatedAt: nowMs,
+    };
+
+    await this.safeRedisSet('lag:diagnostic', JSON.stringify(diagnostic), 60);
+    this.logLagViability(diagnostic);
+  }
+
+  private async persistUnavailableLagState(reason: string, marketSlug?: string): Promise<void> {
+    const nowMs = Date.now();
+    const requiredLagMs = this.getRequiredLagMs();
+
+    await this.safeRedisSet('lag:current', '0', 60);
+    await this.safeRedisSet('lag:viable', 'false', 10);
+
+    const diagnostic = {
+      isViable: false,
+      lagMs: 0,
+      requiredLagMs,
+      reason,
+      marketSlug: marketSlug ?? null,
+      minDivergencePct: this.getMinDivergencePct(),
+      updatedAt: nowMs,
+    };
+
+    await this.safeRedisSet('lag:diagnostic', JSON.stringify(diagnostic), 60);
+    this.logLagViability(diagnostic);
+  }
+
+  private logLagViability(diagnostic: {
+    isViable: boolean;
+    lagMs: number;
+    requiredLagMs: number;
+    reason: string;
+    marketSlug: string | null;
+    btcDeltaPct?: number;
+    midpointDeltaPct?: number;
+  }): void {
+    const nowMs = Date.now();
+    const stateChanged = this.lastViabilityState === null || this.lastViabilityState !== diagnostic.isViable;
+    if (!stateChanged && nowMs - this.lastViabilityLogAtMs < 60_000) {
+      return;
+    }
+
+    this.lastViabilityState = diagnostic.isViable;
+    this.lastViabilityLogAtMs = nowMs;
+
+    const btcDelta =
+      typeof diagnostic.btcDeltaPct === 'number' ? diagnostic.btcDeltaPct.toFixed(4) : 'n/a';
+    const midpointDelta =
+      typeof diagnostic.midpointDeltaPct === 'number'
+        ? diagnostic.midpointDeltaPct.toFixed(4)
+        : 'n/a';
+    const market = diagnostic.marketSlug ?? 'n/a';
+
+    this.logger.log(
+      `[CEREBRO:redis] lag:viable=${diagnostic.isViable} lagMs=${diagnostic.lagMs} ` +
+        `requiredLagMs=${diagnostic.requiredLagMs} btcDeltaPct=${btcDelta} ` +
+        `midpointDeltaPct=${midpointDelta} reason=${diagnostic.reason} market=${market}`,
+    );
   }
 
   private computeStats(nowMs: number, currentLagMs: number): LatencyStats {
@@ -302,20 +403,45 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     }
   }
 
-  private estimateLagMs(divergencePct: number): number {
-    const scaledLag = (divergencePct / this.getMinDivergencePct()) * this.getLoopIntervalMs();
+  private estimateLagMs(divergencePct: number, minDivergencePct: number): number {
+    const safeMinDivergence = Math.max(minDivergencePct, 0.001);
+    const scaledLag = (divergencePct / safeMinDivergence) * this.getLoopIntervalMs();
     return Math.min(5000, Math.max(0, Math.round(scaledLag)));
   }
 
-  private estimateResidualLagMs(binanceDeltaPct: number, midpointDeltaPct: number): number {
-    const threshold = this.getMinDivergencePct();
+  private estimateResidualLagMs(binanceDeltaPct: number, minDivergencePct: number): number {
+    const threshold = Math.max(minDivergencePct, 0.001);
     const intervalMs = this.getLoopIntervalMs();
 
     const binanceScaled = (Math.max(0, binanceDeltaPct) / threshold) * intervalMs;
-    const midpointScaled = (Math.max(0, midpointDeltaPct) / threshold) * intervalMs;
-    const residual = Math.max(0, binanceScaled - midpointScaled);
+    const residual = Math.max(0, binanceScaled);
 
     return Math.min(5000, Math.round(residual));
+  }
+
+  private trackBinanceDelta(binanceDeltaPct: number): void {
+    if (!Number.isFinite(binanceDeltaPct) || binanceDeltaPct <= 0) {
+      return;
+    }
+
+    this.recentBinanceDeltasPct.push(binanceDeltaPct);
+    if (this.recentBinanceDeltasPct.length > 60) {
+      this.recentBinanceDeltasPct.splice(0, this.recentBinanceDeltasPct.length - 60);
+    }
+  }
+
+  private getEffectiveMinDivergencePct(): number {
+    const configured = this.getMinDivergencePct();
+    if (this.recentBinanceDeltasPct.length < 8) {
+      return configured;
+    }
+
+    const avgRecentDelta =
+      this.recentBinanceDeltasPct.reduce((sum, item) => sum + item, 0) /
+      this.recentBinanceDeltasPct.length;
+    const adaptiveFloor = Math.max(0.005, avgRecentDelta * 1.5);
+
+    return Math.min(configured, adaptiveFloor);
   }
 
   private async getLiveBtcPrice(): Promise<number> {
@@ -527,6 +653,29 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     return this.getPositiveNumberConfig('latency.minViableMs', 800);
   }
 
+  private getMinViableMsForCurrentMode(): number {
+    const isDryRun = this.configService.get<boolean>('executor.dryRun') === true;
+    if (!isDryRun) {
+      return this.getMinViableMs();
+    }
+
+    return this.getPositiveNumberConfig('latency.minViableMsDryRun', 150);
+  }
+
+  private getViableHoldMs(): number {
+    const isDryRun = this.configService.get<boolean>('executor.dryRun') === true;
+    if (!isDryRun) {
+      return 0;
+    }
+
+    const value = this.configService.get<number>('latency.viableHoldMsDryRun');
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      return Math.round(value);
+    }
+
+    return 8000;
+  }
+
   private getExecutionTimeMs(): number {
     return this.getPositiveNumberConfig('latency.executionTimeMs', 200);
   }
@@ -537,7 +686,7 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
   }
 
   private getRequiredLagMs(): number {
-    return Math.max(this.getMinViableMs(), this.getExecutionTimeMs() + 500);
+    return Math.max(this.getMinViableMsForCurrentMode(), this.getExecutionTimeMs() + 150);
   }
 
   private getPositiveNumberConfig(key: string, fallback: number): number {

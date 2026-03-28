@@ -7,7 +7,7 @@
  * Features:
  * - Toggle por estratégia/conta
  * - Parâmetros editáveis:
- *   * MIN_CONFIDENCE (slider 0.5 a 0.9)
+ *   * MIN_CONFIDENCE (slider 0.35 a 0.9)
  *   * MAX_POSITION_USDC (input)
  *   * EXIT_STOP_GAIN_PRICE (input)
  *   * EXIT_STOP_LOSS_DELTA (input)
@@ -215,7 +215,7 @@ export const StrategiesControl: React.FC<StrategiesControlProps> = ({ accountId 
             <div className="space-y-2">
               <input
                 type="range"
-                min="0.5"
+                min="0.35"
                 max="0.9"
                 step="0.05"
                 value={formData.minConfidence}
@@ -223,7 +223,7 @@ export const StrategiesControl: React.FC<StrategiesControlProps> = ({ accountId 
                 className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer"
               />
               <div className="flex justify-between text-xs text-slate-500">
-                <span>0.5</span>
+                <span>0.35</span>
                 <span className="font-mono font-bold text-slate-100">{formData.minConfidence.toFixed(2)}</span>
                 <span>0.9</span>
               </div>

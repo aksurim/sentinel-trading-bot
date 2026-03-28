@@ -9,7 +9,9 @@
 import React, { useEffect, useState } from 'react';
 import { signOut } from 'next-auth/react';
 import { Menu, LogOut, Clock } from 'lucide-react';
+import { getCurrentDashboardSocket } from '@/lib/socket';
 import { useBotStore } from '@/store/botStore';
+import { useRuntimeModeStore } from '@/store/runtimeModeStore';
 import {
   Select,
   SelectContent,
@@ -33,10 +35,28 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [currentEtTime, setCurrentEtTime] = useState<string>('');
   const [currentUtcTime, setCurrentUtcTime] = useState<string>('');
+  const [isTogglingBot, setIsTogglingBot] = useState<boolean>(false);
   const botStatus = useBotStore((state) => state.botStatus);
-  const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
+  const analyzerStatus = useBotStore((state) => state.analyzerStatus);
+  const dryRun = useRuntimeModeStore((state) => state.dryRun);
+  const botExecutionState = useRuntimeModeStore((state) => state.botState);
   const isConnected = botStatus === 'CONNECTED';
   const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
+
+  const toggleBotPower = () => {
+    const socket = getCurrentDashboardSocket();
+    if (!socket || !socket.connected) {
+      return;
+    }
+
+    const nextState = botExecutionState === 'BOT_OFF' ? 'BOT_ON_SIMULACAO' : 'BOT_OFF';
+    setIsTogglingBot(true);
+    socket.emit('bot:mode:set', { nextState });
+    socket.emit('mode:status:request');
+    setTimeout(() => {
+      setIsTogglingBot(false);
+    }, 300);
+  };
 
   // Atualizar relógio operacional (ET) + referência UTC a cada segundo.
   useEffect(() => {
@@ -88,11 +108,66 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Lado direito: Status + Relógio + Conta + Logout */}
       <div className="flex items-center gap-4">
-        {!isDryRun && (
+        {dryRun === true && (
+          <div className="rounded border border-amber-500/60 bg-amber-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-amber-300">
+            MODO SIMULACAO
+          </div>
+        )}
+
+        {dryRun === false && (
           <div className="rounded border border-red-500/60 bg-red-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-red-300">
             CAPITAL REAL
           </div>
         )}
+
+        <div className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] font-bold tracking-wide">
+          <span
+            className={
+              botExecutionState === 'BOT_OFF'
+                ? 'text-slate-300'
+                : botExecutionState === 'BOT_ON_SIMULACAO'
+                  ? 'text-amber-300'
+                  : 'text-red-300'
+            }
+          >
+            {botExecutionState === 'BOT_OFF'
+              ? 'BOT OFF'
+              : botExecutionState === 'BOT_ON_SIMULACAO'
+                ? 'SIMULANDO'
+                : 'BOT REAL'}
+          </span>
+        </div>
+
+        <button
+          onClick={toggleBotPower}
+          disabled={!isConnected || isTogglingBot}
+          className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] font-bold tracking-wide text-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
+          title="Ligar ou desligar processamento do bot"
+        >
+          {isTogglingBot
+            ? 'APLICANDO...'
+            : botExecutionState === 'BOT_OFF'
+              ? 'LIGAR BOT'
+              : 'DESLIGAR BOT'}
+        </button>
+
+        <div
+          className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-[11px] font-bold tracking-wide"
+          title={analyzerStatus?.reason ?? 'Aguardando heartbeat do analisador'}
+        >
+          <span className="mr-1">CEREBRO</span>
+          <span
+            className={
+              analyzerStatus?.isAlive
+                ? 'text-green-300'
+                : analyzerStatus === null
+                  ? 'text-amber-300'
+                  : 'text-red-300'
+            }
+          >
+            {analyzerStatus?.isAlive ? 'VIVO' : analyzerStatus === null ? 'AGUARDANDO' : 'MORTO'}
+          </span>
+        </div>
 
         {/* Status de conexão */}
         <div className="flex items-center gap-2">

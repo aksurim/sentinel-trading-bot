@@ -14,10 +14,12 @@ import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { HeartbeatService } from '../executor/heartbeat.service';
+import { BotExecutionState, BotRuntimeService } from '../executor/bot-runtime.service';
 import { BtcPriceUpdateEvent, BinanceWsService } from '../polymarket/binance-ws.service';
 import { PolyStreamService } from '../polymarket/poly-stream.service';
 import { PolymarketWsService } from '../polymarket/websocket.service';
 import { RedisService } from '../redis/redis.service';
+import { Btc5minStrategy } from '../strategies/btc5min/btc5min.strategy';
 
 interface DashboardJwtPayload {
   sub?: string;
@@ -99,6 +101,39 @@ interface MarketOrderbookPayload {
   source: 'polymarket:ws';
 }
 
+interface ModeStatusPayload {
+  dryRun: boolean;
+  modeLabel: 'SIMULACAO' | 'CAPITAL_REAL';
+  botState: BotExecutionState;
+  updatedAt: number;
+  source: 'backend:config';
+}
+
+interface PaperTradePayload {
+  accountId: string;
+  time: string;
+  action: 'COMPRA' | 'VENDA' | 'ROUND_TRIP';
+  buyValueUsdc: number;
+  sellValueUsdc: number;
+  pnlUsdc: number;
+  balanceUsdc: number;
+  strategyId: string;
+  marketId: string;
+  tokenId: string;
+  simulated: true;
+  timestamp: number;
+}
+
+interface AnalyzerHeartbeatPayload {
+  isAlive: boolean;
+  lastCycleAt: string | null;
+  lastAnalysisAt: string | null;
+  lastSignalAt: string | null;
+  reason: string;
+  source: 'strategy:btc5min';
+  updatedAt: number;
+}
+
 const DASHBOARD_NAMESPACE = '/dashboard';
 const HEARTBEAT_EVENT = 'heartbeat:status';
 const BTC_PRICE_EVENT = 'btc:price';
@@ -108,6 +143,10 @@ const POSITION_UPDATE_EVENT = 'position:update';
 const POSITION_EARLY_EXIT_EVENT = 'position:early_exit';
 const BOT_LOG_EVENT = 'bot:log';
 const MARKET_ORDERBOOK_EVENT = 'market:orderbook';
+const MODE_STATUS_EVENT = 'mode:status';
+const BOT_MODE_SET_EVENT = 'bot:mode:set';
+const PAPER_TRADE_EVENT = 'paper:trade';
+const ANALYZER_HEARTBEAT_EVENT = 'analyzer:heartbeat';
 const POSITION_EARLY_EXIT_CHANNEL = 'position:early_exit';
 
 @Injectable()
@@ -143,10 +182,12 @@ export class DashboardGateway
     private readonly jwtService: JwtService,
     private readonly prismaService: PrismaService,
     private readonly heartbeatService: HeartbeatService,
+    private readonly botRuntimeService: BotRuntimeService,
     private readonly binanceWsService: BinanceWsService,
     private readonly polyStreamService: PolyStreamService,
     private readonly polymarketWsService: PolymarketWsService,
     private readonly redisService: RedisService,
+    private readonly btc5minStrategy: Btc5minStrategy,
   ) {}
 
   afterInit(): void {
@@ -177,6 +218,7 @@ export class DashboardGateway
     this.latencyInterval = setInterval(() => {
       void this.broadcastLatencyUpdate();
       this.broadcastMarketOrderbook();
+      this.broadcastAnalyzerHeartbeat();
     }, 2000);
   }
 
@@ -229,6 +271,9 @@ export class DashboardGateway
       if (status) {
         this.server.to(room).emit(HEARTBEAT_EVENT, status);
       }
+
+      this.emitModeStatus(client);
+      this.emitAnalyzerHeartbeat(client);
     } catch (error) {
       this.logger.warn(
         `Conexao websocket recusada: ${error instanceof Error ? error.message : String(error)}`,
@@ -318,6 +363,45 @@ export class DashboardGateway
     return { ok: true };
   }
 
+  @SubscribeMessage('mode:status:request')
+  handleModeStatusRequest(@ConnectedSocket() client: Socket): ModeStatusPayload {
+    return this.emitModeStatus(client);
+  }
+
+  @SubscribeMessage(BOT_MODE_SET_EVENT)
+  handleBotModeSet(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { nextState?: BotExecutionState } | undefined,
+  ): { ok: boolean; state: BotExecutionState; reason?: string } {
+    const requested = payload?.nextState;
+
+    if (requested !== 'BOT_OFF' && requested !== 'BOT_ON_SIMULACAO' && requested !== 'BOT_ON_REAL') {
+      return {
+        ok: false,
+        state: this.botRuntimeService.getExecutionState(),
+        reason: 'Estado invalido. Use BOT_OFF | BOT_ON_SIMULACAO | BOT_ON_REAL.',
+      };
+    }
+
+    const dryRun = this.configService.get<boolean>('executor.dryRun', true);
+    if (requested === 'BOT_ON_REAL' && dryRun) {
+      return {
+        ok: false,
+        state: this.botRuntimeService.getExecutionState(),
+        reason: 'BLOQUEADO: DRY_RUN=true. Nao e permitido BOT_ON_REAL neste ambiente.',
+      };
+    }
+
+    const nextState = this.botRuntimeService.setExecutionState(requested);
+    this.emitModeStatus();
+
+    this.logger.log(
+      `[BOT:mode] alterado para ${nextState} por client=${client.id}`,
+    );
+
+    return { ok: true, state: nextState };
+  }
+
   emitLatencyUpdate(payload: {
     lagCurrentMs: number;
     lagViable: boolean;
@@ -332,6 +416,18 @@ export class DashboardGateway
   }): void {
     // Broadcast para todos os clientes conectados
     this.server.emit('latency:update', payload);
+  }
+
+  emitPaperTrade(payload: PaperTradePayload): void {
+    const room = this.getAccountRoom(payload.accountId);
+    this.server.to(room).emit(PAPER_TRADE_EVENT, payload);
+    this.logger.log(
+      `[paper:trade] accountId=${payload.accountId} time=${payload.time} action=${payload.action} balance=${payload.balanceUsdc.toFixed(4)}`,
+    );
+  }
+
+  private broadcastAnalyzerHeartbeat(): void {
+    this.emitAnalyzerHeartbeat();
   }
 
   private async broadcastHeartbeatStatus(): Promise<void> {
@@ -727,6 +823,52 @@ export class DashboardGateway
 
   private getAccountRoom(accountId: string): string {
     return `account:${accountId}`;
+  }
+
+  private buildModeStatusPayload(): ModeStatusPayload {
+    const dryRun = this.configService.get<boolean>('executor.dryRun', true);
+
+    return {
+      dryRun,
+      modeLabel: dryRun ? 'SIMULACAO' : 'CAPITAL_REAL',
+      botState: this.botRuntimeService.getExecutionState(),
+      updatedAt: Date.now(),
+      source: 'backend:config',
+    };
+  }
+
+  private emitModeStatus(client?: Socket): ModeStatusPayload {
+    const payload = this.buildModeStatusPayload();
+
+    if (client) {
+      client.emit(MODE_STATUS_EVENT, payload);
+      return payload;
+    }
+
+    this.server.emit(MODE_STATUS_EVENT, payload);
+    return payload;
+  }
+
+  private buildAnalyzerHeartbeatPayload(): AnalyzerHeartbeatPayload {
+    const status = this.btc5minStrategy.getAnalyzerStatus();
+
+    return {
+      ...status,
+      source: 'strategy:btc5min',
+      updatedAt: Date.now(),
+    };
+  }
+
+  private emitAnalyzerHeartbeat(client?: Socket): AnalyzerHeartbeatPayload {
+    const payload = this.buildAnalyzerHeartbeatPayload();
+
+    if (client) {
+      client.emit(ANALYZER_HEARTBEAT_EVENT, payload);
+      return payload;
+    }
+
+    this.server.emit(ANALYZER_HEARTBEAT_EVENT, payload);
+    return payload;
   }
 
   private trimSeenSet(target: Set<string>, maxSize: number): void {

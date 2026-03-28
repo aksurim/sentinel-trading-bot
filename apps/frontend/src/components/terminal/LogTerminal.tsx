@@ -18,7 +18,7 @@ import { Trash2, Pause, Play } from 'lucide-react';
 import { FreshnessIndicator } from '@/components/ui/FreshnessIndicator';
 import { useDataFreshness } from '@/hooks/useDataFreshness';
 
-const filterButtons: LogFilter[] = ['ALL', 'TRADE', 'ERROR', 'WARN'];
+const filterButtons: LogFilter[] = ['ALL', 'SIMULACAO', 'TRADE', 'ERROR', 'WARN'];
 
 const levelColors: Record<'INFO' | 'WARN' | 'ERROR' | 'TRADE', string> = {
   INFO: 'text-cyan-400',      // #00D4FF
@@ -39,6 +39,7 @@ interface LogLineProps {
     id: string;
     level: 'INFO' | 'WARN' | 'ERROR' | 'TRADE';
     message: string;
+    dryRun?: boolean;
     timestamp: number;
   };
 }
@@ -61,6 +62,11 @@ const LogLine: React.FC<LogLineProps> = React.memo(({ log }) => {
       <span className={`font-semibold ${levelColors[log.level]}`}>
         {log.level.padEnd(5)}
       </span>
+      {log.dryRun && (
+        <span className="ml-1 rounded border border-amber-700 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+          SIMULACAO
+        </span>
+      )}
       {' '}
       <span className="text-slate-300 break-words whitespace-pre-wrap">{log.message}</span>
     </div>

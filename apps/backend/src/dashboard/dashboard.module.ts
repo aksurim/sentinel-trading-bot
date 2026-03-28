@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { DatabaseModule } from '../database/database.module';
 import { PolymarketModule } from '../polymarket/polymarket.module';
 import { ExecutorModule } from '../executor/executor.module';
+import { StrategiesModule } from '../strategies/strategies.module';
 import { DashboardGateway } from './dashboard.gateway';
 
 @Module({
@@ -12,6 +13,7 @@ import { DashboardGateway } from './dashboard.gateway';
     DatabaseModule,
     PolymarketModule,
     forwardRef(() => ExecutorModule),
+    forwardRef(() => StrategiesModule),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({

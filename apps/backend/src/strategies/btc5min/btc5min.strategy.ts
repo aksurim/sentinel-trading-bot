@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { ClobService } from '../../polymarket/clob.service';
+import { PolyStreamService } from '../../polymarket/poly-stream.service';
 import { RedisService } from '../../redis/redis.service';
 import { BaseStrategy } from '../base.strategy';
 import { AnalyzeResult, Btc5minAnalyzer } from './btc5min.analyzer';
@@ -35,6 +36,14 @@ interface TradingSignalPayload {
   createdAt: number;
 }
 
+interface RedisCycleSnapshot {
+  [key: string]: number | boolean | null;
+  btcPriceLive: number | null;
+  lagViable: boolean;
+  lagCurrentMs: number | null;
+  oracleUpdateProbability: number | null;
+}
+
 interface GammaEventLike {
   slug?: string;
   markets?: GammaMarketLike[];
@@ -52,18 +61,46 @@ interface GammaMarketLike {
 @Injectable()
 export class Btc5minStrategy extends BaseStrategy {
   private readonly strategyId = 'btc5min';
+  private lastCycleAtMs: number | null = null;
+  private lastAnalysisAtMs: number | null = null;
+  private lastSignalAtMs: number | null = null;
+  private lastCycleReason: string = 'Aguardando primeiro ciclo';
+  private lastNoMarketWarnAtMs = 0;
 
   constructor(
     private readonly configService: ConfigService,
     private readonly prismaService: PrismaService,
     private readonly redisService: RedisService,
     private readonly clobService: ClobService,
+    private readonly polyStreamService: PolyStreamService,
     private readonly analyzer: Btc5minAnalyzer,
   ) {
-    super('Btc5minStrategy', 15_000, new Logger(Btc5minStrategy.name));
+    super(
+      'Btc5minStrategy',
+      Btc5minStrategy.resolveCycleIntervalMs(configService),
+      new Logger(Btc5minStrategy.name),
+    );
+  }
+
+  private static resolveCycleIntervalMs(configService: ConfigService): number {
+    const isDryRun = configService.get<boolean>('executor.dryRun') === true;
+    const key = isDryRun ? 'btc5min.cycleIntervalMsDryRun' : 'btc5min.cycleIntervalMs';
+    const fallback = isDryRun ? 5_000 : 15_000;
+    const configured = configService.get<number>(key);
+
+    if (typeof configured === 'number' && Number.isFinite(configured) && configured >= 1_000) {
+      return Math.round(configured);
+    }
+
+    return fallback;
   }
 
   async findActiveBtc5minMarkets(): Promise<ActiveBtc5minMarket[]> {
+    const fromPolyStream = this.findMarketFromPolyStreamStatus();
+    if (fromPolyStream) {
+      return [fromPolyStream];
+    }
+
     const gammaApi =
       this.configService.get<string>('polymarket.gammaApi') ?? 'https://gamma-api.polymarket.com';
     const endpoint = `${gammaApi.replace(/\/$/, '')}/events?active=true&closed=false`;
@@ -140,26 +177,113 @@ export class Btc5minStrategy extends BaseStrategy {
     }
   }
 
+  private findMarketFromPolyStreamStatus(): ActiveBtc5minMarket | null {
+    const status = this.polyStreamService.getStatus();
+
+    if (!status.running || !status.currentMarketId) {
+      return null;
+    }
+
+    if (!status.currentMarketSlug || !this.isBtc5minText(this.normalizeText(status.currentMarketSlug))) {
+      return null;
+    }
+
+    if (!status.currentMarketEndAt) {
+      return null;
+    }
+
+    if (status.subscribedAssets.length < 2) {
+      return null;
+    }
+
+    const [yesTokenId, noTokenId] = status.subscribedAssets;
+    if (!yesTokenId || !noTokenId) {
+      return null;
+    }
+
+    return {
+      marketId: status.currentMarketId,
+      yesTokenId,
+      noTokenId,
+      endsAt: status.currentMarketEndAt,
+    };
+  }
+
   protected async executeCycle(): Promise<void> {
     if (!this.isStrategyRunning()) {
       return;
     }
 
+    const cycleId = this.createCycleId();
+    const cycleStartedAtMs = Date.now();
+    const redisSnapshot = await this.captureRedisCycleSnapshot();
+
+    this.logger.log(
+      `[cycle_start] cycleId=${cycleId} strategy=${this.strategyId} ` +
+        `btcPrice=${this.formatNullableNumber(redisSnapshot.btcPriceLive)} ` +
+        `lagViable=${redisSnapshot.lagViable} ` +
+        `lagCurrentMs=${this.formatNullableNumber(redisSnapshot.lagCurrentMs)} ` +
+        `oracleProb=${this.formatNullableNumber(redisSnapshot.oracleUpdateProbability)}`,
+    );
+
+    this.lastCycleAtMs = Date.now();
+    this.lastCycleReason = 'Ciclo iniciado';
+
     const markets = await this.findActiveBtc5minMarkets();
     if (markets.length === 0) {
+      this.lastCycleReason = 'Sem mercado elegível BTC 5m para análise';
+
+      // Evita ficar "morto silencioso" no diagnóstico do operador.
+      if (Date.now() - this.lastNoMarketWarnAtMs > 60_000) {
+        this.lastNoMarketWarnAtMs = Date.now();
+        this.logger.warn(
+          `[cycle_no_market] cycleId=${cycleId} [CEREBRO] Sem mercado elegível BTC 5m neste ciclo.`,
+        );
+      }
+
+      this.logger.log(
+        `[cycle_end] cycleId=${cycleId} analyses=0 signals=0 reason=no_market durationMs=${Date.now() - cycleStartedAtMs}`,
+      );
+
       return;
     }
 
     const accounts = await this.findEligibleAccounts();
     if (accounts.length === 0) {
       this.logger.warn('Nenhuma conta ativa elegível para executar btc5min.strategy.');
+      this.lastCycleReason = 'Sem conta elegível';
+      this.logger.log(
+        `[cycle_end] cycleId=${cycleId} analyses=0 signals=0 reason=no_account durationMs=${Date.now() - cycleStartedAtMs}`,
+      );
       return;
     }
 
+    let analysesCount = 0;
+    let publishedCount = 0;
+
     for (const accountId of accounts) {
       for (const market of markets) {
-        const analysis = await this.analyzer.analyze(market.marketId);
-        await this.logAnalysis(accountId, market.marketId, analysis);
+        const analysisStartedAtMs = Date.now();
+        const analysis = await this.analyzer.analyze({
+          marketId: market.marketId,
+          yesTokenId: market.yesTokenId,
+          noTokenId: market.noTokenId,
+          endsAt: market.endsAt,
+        });
+        const analysisDurationMs = Date.now() - analysisStartedAtMs;
+        analysesCount += 1;
+
+        this.logger.log(
+          `[analysis_done] cycleId=${cycleId} accountId=${accountId} marketId=${market.marketId} ` +
+            `direction=${analysis.direction} confidence=${analysis.confidence.toFixed(3)} ` +
+            `durationMs=${analysisDurationMs} lagViable=${redisSnapshot.lagViable} ` +
+            `btcPrice=${this.formatNullableNumber(redisSnapshot.btcPriceLive)} ` +
+            `s1Direction=${analysis.signals.lagArbitrage.direction} ` +
+            `s1Reason="${this.toInlineReason(analysis.signals.lagArbitrage.reason)}"`,
+        );
+
+        this.lastAnalysisAtMs = Date.now();
+        await this.logAnalysis(accountId, market.marketId, analysis, cycleId, redisSnapshot);
 
         const minConfidence = this.getMinConfidence();
         if (!this.shouldCreateSignal(analysis, minConfidence)) {
@@ -187,9 +311,39 @@ export class Btc5minStrategy extends BaseStrategy {
           continue;
         }
 
-        await this.publishSignal(signal);
+        await this.publishSignal(signal, cycleId);
+        publishedCount += 1;
+        this.lastSignalAtMs = Date.now();
+        this.lastCycleReason = `Sinal publicado para market ${market.marketId}`;
       }
     }
+
+    this.logger.log(
+      `[cycle_end] cycleId=${cycleId} analyses=${analysesCount} signals=${publishedCount} durationMs=${Date.now() - cycleStartedAtMs}`,
+    );
+
+    if (!this.lastSignalAtMs || Date.now() - this.lastSignalAtMs > 60_000) {
+      this.lastCycleReason = 'Analisando mercado sem publicar sinal neste momento';
+    }
+  }
+
+  getAnalyzerStatus(): {
+    isAlive: boolean;
+    lastCycleAt: string | null;
+    lastAnalysisAt: string | null;
+    lastSignalAt: string | null;
+    reason: string;
+  } {
+    const now = Date.now();
+    const isAlive = this.lastCycleAtMs !== null && now - this.lastCycleAtMs <= 45_000;
+
+    return {
+      isAlive,
+      lastCycleAt: this.lastCycleAtMs ? new Date(this.lastCycleAtMs).toISOString() : null,
+      lastAnalysisAt: this.lastAnalysisAtMs ? new Date(this.lastAnalysisAtMs).toISOString() : null,
+      lastSignalAt: this.lastSignalAtMs ? new Date(this.lastSignalAtMs).toISOString() : null,
+      reason: this.lastCycleReason,
+    };
   }
 
   private async findEligibleAccounts(): Promise<string[]> {
@@ -294,9 +448,14 @@ export class Btc5minStrategy extends BaseStrategy {
     };
   }
 
-  private async publishSignal(signal: TradingSignalPayload): Promise<void> {
+  private async publishSignal(signal: TradingSignalPayload, cycleId: string): Promise<void> {
     const channel = `signals:${signal.accountId}`;
     await this.redisService.publish(channel, JSON.stringify(signal));
+
+    this.logger.log(
+      `[signal_published] cycleId=${cycleId} accountId=${signal.accountId} signalId=${signal.id} ` +
+        `marketId=${signal.marketId} direction=${signal.direction} confidence=${signal.confidence.toFixed(3)}`,
+    );
 
     await this.prismaService.botLog.create({
       data: {
@@ -309,6 +468,7 @@ export class Btc5minStrategy extends BaseStrategy {
           suggestedSize: signal.suggestedSize,
           suggestedPrice: signal.suggestedPrice,
           signalId: signal.id,
+          cycleId,
         },
       },
     });
@@ -318,11 +478,18 @@ export class Btc5minStrategy extends BaseStrategy {
     accountId: string,
     marketId: string,
     analysis: AnalyzeResult,
+    cycleId: string,
+    redisSnapshot: RedisCycleSnapshot,
   ): Promise<void> {
     const analysisSummary = {
       direction: analysis.direction,
       confidence: analysis.confidence,
       lagArbitrageDirection: analysis.signals.lagArbitrage.direction,
+      lagArbitrageReason: analysis.signals.lagArbitrage.reason,
+      lagArbitrageMetaReason:
+        typeof analysis.signals.lagArbitrage.metadata?.reason === 'string'
+          ? analysis.signals.lagArbitrage.metadata.reason
+          : null,
       momentumDirection: analysis.signals.momentumTecnico.direction,
       orderbookDirection: analysis.signals.orderbookImbalance.direction,
       tempoRestanteReason: analysis.signals.tempoRestante.reason,
@@ -336,10 +503,78 @@ export class Btc5minStrategy extends BaseStrategy {
         metadata: {
           strategyId: this.strategyId,
           marketId,
+          cycleId,
+          redisSnapshot,
           analysisSummary,
         },
       },
     });
+  }
+
+  private async captureRedisCycleSnapshot(): Promise<RedisCycleSnapshot> {
+    const [livePriceRaw, lagViableRaw, lagCurrentRaw, oracleProbabilityRaw] = await Promise.all([
+      this.redisService.get('btc:price:live'),
+      this.redisService.get('lag:viable'),
+      this.redisService.get('lag:current'),
+      this.redisService.get('oracle:update_probability'),
+    ]);
+
+    return {
+      btcPriceLive: this.extractNumberFromRedisValue(livePriceRaw),
+      lagViable: lagViableRaw === 'true',
+      lagCurrentMs: this.extractNumberFromRedisValue(lagCurrentRaw),
+      oracleUpdateProbability: this.extractNumberFromRedisValue(oracleProbabilityRaw),
+    };
+  }
+
+  private createCycleId(): string {
+    return `btc5m-${Date.now()}-${randomUUID().slice(0, 8)}`;
+  }
+
+  private extractNumberFromRedisValue(value: string | null): number | null {
+    if (!value) {
+      return null;
+    }
+
+    const direct = Number(value);
+    if (Number.isFinite(direct)) {
+      return direct;
+    }
+
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (typeof parsed === 'number' && Number.isFinite(parsed)) {
+        return parsed;
+      }
+
+      if (parsed && typeof parsed === 'object') {
+        const numericCandidate = (parsed as Record<string, unknown>).current;
+        if (typeof numericCandidate === 'number' && Number.isFinite(numericCandidate)) {
+          return numericCandidate;
+        }
+
+        const probabilityCandidate = (parsed as Record<string, unknown>).probability;
+        if (typeof probabilityCandidate === 'number' && Number.isFinite(probabilityCandidate)) {
+          return probabilityCandidate;
+        }
+      }
+    } catch {
+      return null;
+    }
+
+    return null;
+  }
+
+  private formatNullableNumber(value: number | null): string {
+    if (value === null || !Number.isFinite(value)) {
+      return 'n/a';
+    }
+
+    return value.toFixed(3);
+  }
+
+  private toInlineReason(value: string): string {
+    return value.replace(/\s+/g, ' ').trim();
   }
 
   private async safeGetMidpoint(tokenId: string): Promise<number> {
@@ -388,7 +623,11 @@ export class Btc5minStrategy extends BaseStrategy {
 
   private isBtc5minText(value: string): boolean {
     const hasBitcoin = value.includes('bitcoin') || value.includes('btc');
-    const hasFiveMinute = value.includes('5min') || value.includes('5-min') || value.includes('5 min');
+    const hasFiveMinute =
+      value.includes('5m') ||
+      value.includes('5min') ||
+      value.includes('5-min') ||
+      value.includes('5 min');
 
     return hasBitcoin && hasFiveMinute;
   }

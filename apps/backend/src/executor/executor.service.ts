@@ -7,6 +7,7 @@ import { PrismaService } from '../database/prisma.service';
 import { ClobService } from '../polymarket/clob.service';
 import { PolymarketWsService } from '../polymarket/websocket.service';
 import { SignalBusService } from '../strategies/signal-bus.service';
+import { BotRuntimeService } from './bot-runtime.service';
 import { RiskService } from './risk.service';
 
 /**
@@ -62,6 +63,7 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     private readonly polymarketWsService: PolymarketWsService,
     private readonly signalBusService: SignalBusService,
     private readonly riskService: RiskService,
+    private readonly botRuntimeService: BotRuntimeService,
     private readonly dashboardGateway: DashboardGateway,
   ) {
     this.dryRunMode = this.configService.get<boolean>('executor.dryRun', false);
@@ -94,6 +96,41 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     this.logger.debug(
       `[${signal.accountId}] Processando sinal: ${signal.strategyId} | Mercado: ${signal.marketId}`,
     );
+
+    if (!this.botRuntimeService.isBotEnabled()) {
+      await this.prismaService.botLog.create({
+        data: {
+          accountId: signal.accountId,
+          level: 'WARN',
+          message: '[BOT_OFF] Sinal ignorado: bot desligado pelo operador',
+          metadata: {
+            signalId: signal.id,
+            strategyId: signal.strategyId,
+            marketId: signal.marketId,
+            botState: this.botRuntimeService.getExecutionState(),
+          },
+        },
+      });
+
+      return;
+    }
+
+    if (this.botRuntimeService.isRealMode() && this.dryRunMode) {
+      await this.prismaService.botLog.create({
+        data: {
+          accountId: signal.accountId,
+          level: 'ERROR',
+          message: '[BLOQUEIO] BOT_ON_REAL rejeitado: DRY_RUN=true no backend',
+          metadata: {
+            signalId: signal.id,
+            botState: this.botRuntimeService.getExecutionState(),
+            dryRun: this.dryRunMode,
+          },
+        },
+      });
+
+      return;
+    }
 
     // PASSO 1: Validar sinal
     const validation = await this.riskService.validate(signal);
@@ -148,7 +185,7 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
 
     try {
       // DRY_RUN mode: apenas log, sem executar ordem real
-      if (this.dryRunMode) {
+      if (this.dryRunMode || this.botRuntimeService.isSimulationMode()) {
         await this.logDryRunDecision(signal, {
           suggestedPrice,
           suggestedSize,
@@ -284,6 +321,20 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
         ? ((1 - context.suggestedPrice) / context.suggestedPrice) * 100
         : 0;
     const expectedNetPnlPct = expectedGrossPnlPct - feeEstimatedPct;
+    const simulatedBuyValueUsdc = Number(context.suggestedSize.toFixed(4));
+    const simulatedSellValueUsdc = Number(
+      (context.suggestedSize * (1 + expectedNetPnlPct / 100)).toFixed(4),
+    );
+    const simulatedPnlUsdc = Number((simulatedSellValueUsdc - simulatedBuyValueUsdc).toFixed(4));
+    const paperLedger = this.botRuntimeService.registerPaperResult(signal.accountId, simulatedPnlUsdc);
+    const now = new Date();
+    const executionTime = now.toLocaleTimeString('pt-BR', {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      timeZone: 'UTC',
+    });
 
     this.logger.log(
       `[DRY_RUN] ${signal.accountId} | ${signal.strategyId} | ${signal.side} ${signal.tokenId} | ` +
@@ -308,11 +359,30 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
           feeRateBps: context.feeRateBps,
           feeEstimatedPct,
           expectedNetPnlPct,
+          simulatedBuyValueUsdc,
+          simulatedSellValueUsdc,
+          simulatedPnlUsdc,
+          paperBalanceUsdc: paperLedger.balanceUsdc,
           orderbookSnapshot: context.orderbookSnapshot,
           isDryRun: true,
           timestamp: Date.now(),
         },
       },
+    });
+
+    this.dashboardGateway.emitPaperTrade({
+      accountId: signal.accountId,
+      time: executionTime,
+      action: 'ROUND_TRIP',
+      buyValueUsdc: simulatedBuyValueUsdc,
+      sellValueUsdc: simulatedSellValueUsdc,
+      pnlUsdc: simulatedPnlUsdc,
+      balanceUsdc: Number(paperLedger.balanceUsdc.toFixed(4)),
+      strategyId: signal.strategyId,
+      marketId: signal.marketId,
+      tokenId: signal.tokenId,
+      simulated: true,
+      timestamp: Date.now(),
     });
   }
 

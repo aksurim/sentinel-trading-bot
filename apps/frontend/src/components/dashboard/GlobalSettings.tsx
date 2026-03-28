@@ -18,8 +18,9 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCcw, CheckCircle } from 'lucide-react';
+import { useRuntimeModeStore } from '@/store/runtimeModeStore';
 
 interface GlobalConfig {
   maxDailyLossUsdc: number;
@@ -34,10 +35,18 @@ const DEFAULT_CONFIG: GlobalConfig = {
 };
 
 export const GlobalSettings: React.FC = () => {
+  const dryRunFromStore = useRuntimeModeStore((state) => state.dryRun);
+  const setModeFromLocalUi = useRuntimeModeStore((state) => state.setFromLocalUi);
   const [config, setConfig] = useState<GlobalConfig>(DEFAULT_CONFIG);
   const [showDryRunConfirm, setShowDryRunConfirm] = useState(false);
   const [resettingWs, setResettingWs] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (typeof dryRunFromStore === 'boolean') {
+      setConfig((prev) => ({ ...prev, dryRun: dryRunFromStore }));
+    }
+  }, [dryRunFromStore]);
 
   const handleDryRunToggle = (newValue: boolean) => {
     if (!newValue) {
@@ -45,11 +54,13 @@ export const GlobalSettings: React.FC = () => {
       setShowDryRunConfirm(true);
     } else {
       setConfig((prev) => ({ ...prev, dryRun: newValue }));
+      setModeFromLocalUi(newValue);
     }
   };
 
   const confirmDryRunDisable = () => {
     setConfig((prev) => ({ ...prev, dryRun: false }));
+    setModeFromLocalUi(false);
     setShowDryRunConfirm(false);
   };
 
