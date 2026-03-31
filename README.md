@@ -15,10 +15,11 @@ Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarke
 | **Fase 3** | ✅ 100% | Contas Polymarket: CRUD, Encriptação, ClobService |
 | **Fase 4** | ✅ 100% | WebSocket: Polymarket + Binance + Socket.io + Heartbeat |
 | **Fase 5** | ✅ 100% | Estratégia BTC 5min: Analyzer, SignalBus, Executor, DRY_RUN |
-| **Fase 6** | 🚧 20% | Dashboard: Componentes base implementados, erro React em renderização |
+| **Fase 5.X** | ✅ 100% | **NOVO:** Two-Tick Confirmation Strategy implementado |
+| **Fase 6** | 🚧 25% | Dashboard: Base + TradeSignalCard + Componentes |
 | **Fase 7** | ⏳ 0% | Testes, Validação e Deploy |
 
-**Última atualização:** 2026-03-24 14:30 UTC
+**Última atualização:** 2026-03-31 (Two-Tick Strategy Integrado)
 
 ### 🔒 Gate pré-operação real (obrigatório)
 

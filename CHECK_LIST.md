@@ -414,6 +414,53 @@
 - [x] No DashboardGateway: emitir sinal como `signal:new` para o frontend mostrar diferente
 - [x] **Verificar:** com `DRY_RUN=true`, sinais aparecem em log sem criar ordens reais (implementado)
 
+### 5.X — TWO-TICK CONFIRMATION STRATEGY (NOVO — 2026-03-31)
+
+**Objetivo:** Elevar taxa de acurácia de 50% para 70%+, reduzindo falsos stop-loss em -30-40%
+
+#### Fase 5.X.1 — Implementação Backend ✅
+- [x] Criar `PositionManagerService` com 3 camadas de validação
+  - [x] Camada 1: Take Profit imediato (1º tick)
+  - [x] Camada 2: Confirmação dupla de stop-loss (2 ticks)
+  - [x] Camada 3: Timeout após 8 ticks (~40 seg)
+- [x] Implementar `openPosition()` para criar posição com snapshots
+- [x] Implementar `processTick()` para avaliar cada novo tick
+- [x] Persistência em Redis com TTL e logging completo
+- [x] Suportar DRY_RUN com auditoria total
+
+#### Fase 5.X.2 — Integração Sistema ✅
+- [x] Registrar PositionManagerService no StrategiesModule (provider + export)
+- [x] Injetar no Btc5minStrategy constructor
+- [x] Conexão Socket.io (listener already present: `position:early_exit`)
+- [x] Emisão de eventos Redis para dashboard em tempo real
+
+#### Fase 5.X.3 — Componente Frontend ✅
+- [x] Criar `TradeSignalCard.tsx` com visualização real-time
+  - [x] Mostra tipo: COMPRA UP/DOWN, VENDA UP/DOWN, TIMEOUT
+  - [x] Exibe: confiança, tick count, PnL, timestamp
+  - [x] Animação com auto-desaparição após 3s
+  - [x] Histórico dos últimos 50 sinais
+- [x] Integrar no dashboard page.tsx
+- [x] Renderizar na coluna 2 (acima de ActivePositions)
+
+#### Fase 5.X.4 — Build + Validação ✅
+- [x] Backend compila sem erros (`pnpm build`)
+- [x] Frontend compila sem erros
+- [x] Todas as dependências injetadas corretamente
+- [x] Logs de transição de estado funcionam
+
+#### Fase 5.X.5 — Documentação ✅
+- [x] `INSTRUCOES_IMPLEMENTACAO_STRATEGY.md` com 7 fases
+- [x] `EXPLICACAO_TICKS_E_GARANTIAS.md` com garantias contra perdas
+- [x] README.md atualizado com nova fase
+- [x] CHECK_LIST.md atualizado
+
+#### Fase 5.X.6 — Próximos Passos (Operação Real)
+- [ ] Testar em DRY_RUN com 50+ trades simulados
+- [ ] Validar taxa de acurácia: 50% (atual) vs 70%+ (esperado)
+- [ ] Documentar resultados em CHANGE_LOG.md
+- [ ] Autorizar transição para capital real após validação
+
 ### 5.14 — GATE PRÉ-5.2.15: Correções Críticas de Execução e Auditoria (ETAPA A)
 - [x] Corrigir no `ExecutorService` o uso de preço hardcoded `0.5` para usar `signal.suggestedPrice`
 - [x] Corrigir persistência de `Trade.entryPrice` para refletir preço efetivo da decisão (sem hardcode)

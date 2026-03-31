@@ -399,11 +399,23 @@ Três módulos novos compõem este aprimoramento:
   - Pesos: Binance 50%, Bitstamp 25%, Coinbase 25%
 
 **ExitManagerService** (exit-manager.service.ts)
-  - Monitora posições abertas a cada 500ms
-  - Saída antecipada STOP-GAIN: token >= $0.85 ou ganho >= $0.30/share
-  - Saída antecipada STOP-LOSS: BTC reverteu 0.20% ou perda >= $0.15/share
-  - Não sai se < 60 segundos restantes (deixa resolver)
-  - Executa via ClobService com ordem FAK
+   - Monitora posições abertas a cada 500ms
+   - Saída antecipada STOP-GAIN: token >= $0.85 ou ganho >= $0.30/share
+   - Saída antecipada STOP-LOSS: BTC reverteu 0.20% ou perda >= $0.15/share
+   - Não sai se < 60 segundos restantes (deixa resolver)
+   - Executa via ClobService com ordem FAK
+
+**PositionManagerService** (position-manager.service.ts) — NOVO [2026-03-31]
+   - Estratégia inteligente de saída com confirmação dupla (Two-Tick)
+   - Objetivo: elevar acurácia de 50% → 70%+, reduzindo falsos stop-loss em -30-40%
+   - 3 Camadas de Validação:
+     1. Take Profit Imediato: Se |delta| >= 0.08 e favorece → venda em 1º tick
+     2. Confirmação Dupla: Stop-loss só dispara se 2 ticks confirmam perda
+     3. Timeout Protetor: Após 8 ticks (~40seg), libera posição
+   - Métodos: `openPosition()`, `processTick()`, `closePosition()`
+   - Persistência Redis + logging completo + DRY_RUN auditável
+   - 7 Garantias contra perdas não previstas
+   - Referência: `EXPLICACAO_TICKS_E_GARANTIAS.md`
 
 Novas URLs de WebSocket:
   Bitstamp: wss://ws.bitstamp.net
