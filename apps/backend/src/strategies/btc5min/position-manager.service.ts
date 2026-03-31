@@ -258,7 +258,7 @@ export class PositionManagerService {
         };
       } else {
         // Recuperação no segundo tick - cancela stop loss
-        this.logger.info(
+        this.logger.log(
           `[✅ RECUPERADO] Stop loss cancelado | ` +
             `movimento_recuperação=${movementSinceArm.toFixed(3)} | ` +
             `mantendo posição`
@@ -401,4 +401,5 @@ export class PositionManagerService {
     };
   }
 }
+
 

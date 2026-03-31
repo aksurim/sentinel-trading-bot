@@ -2,12 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { BaseStrategy } from '../base.strategy';
 import { SimulatorService } from '../../simulator/simulator.service';
 import { PrismaService } from '../../database/prisma.service';
+import { PositionManagerService } from './position-manager.service';
 
 @Injectable()
 export class Btc5minStrategy extends BaseStrategy {
   constructor(
     private readonly simulatorService: SimulatorService,
     private readonly prismaService: PrismaService,
+    private readonly positionManager: PositionManagerService,
   ) {
     // O intervalo do ciclo é gerenciado internamente pelo SimulatorService agora.
     // Passamos um intervalo maior aqui para que ele atue apenas como um gatilho de verificação.

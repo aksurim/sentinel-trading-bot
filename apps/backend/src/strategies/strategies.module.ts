@@ -9,6 +9,7 @@ import { Btc5minStrategy } from './btc5min/btc5min.strategy';
 import { SignalBusService } from './signal-bus.service';
 import { StrategyConfigController } from './strategy-config.controller';
 import { StrategyConfigService } from './strategy-config.service';
+import { PositionManagerService } from './btc5min/position-manager.service';
 
 @Module({
   imports: [
@@ -23,12 +24,14 @@ import { StrategyConfigService } from './strategy-config.service';
     SignalBusService,
     Btc5minStrategy,
     StrategyConfigService,
+    PositionManagerService,
   ],
   controllers: [StrategyConfigController],
   exports: [
     SignalBusService,
     Btc5minStrategy,
     StrategyConfigService,
+    PositionManagerService,
   ],
 })
 export class StrategiesModule {}
