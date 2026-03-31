@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { signOut } from 'next-auth/react';
 import { Menu, LogOut, Clock } from 'lucide-react';
 import { useBotStore } from '@/store/botStore';
+import { useSimulator } from '@/hooks/useSimulator';
 import {
   Select,
   SelectContent,
@@ -20,6 +21,7 @@ import {
 
 interface TopBarProps {
   onToggleSidebar: () => void;
+  backendUrl: string;
   accounts: Array<{ id: string; name: string; isActive: boolean }>;
   selectedAccountId?: string;
   onSelectAccount: (accountId: string) => void;
@@ -27,6 +29,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
+  backendUrl,
   accounts,
   selectedAccountId,
   onSelectAccount,
@@ -37,6 +40,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
   const isConnected = botStatus === 'CONNECTED';
   const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
+  const simulator = useSimulator({
+    backendUrl,
+    accountId: selectedAccountId,
+    pollMs: 3000,
+  });
+  const simulatorEnabled = simulator.summary?.enabled === true;
 
   // Atualizar relógio operacional (ET) + referência UTC a cada segundo.
   useEffect(() => {
@@ -93,6 +102,42 @@ export const TopBar: React.FC<TopBarProps> = ({
             CAPITAL REAL
           </div>
         )}
+
+        {isDryRun && (
+          <div className="rounded border border-amber-500/60 bg-amber-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-amber-300">
+            MODO SIMULADO
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void simulator.toggleBot(!simulatorEnabled);
+            }}
+            className={`rounded border px-3 py-1 text-xs font-semibold transition-colors ${
+              simulatorEnabled
+                ? 'border-rose-500/60 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                : 'border-cyan-500/50 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+            }`}
+            disabled={!selectedAccountId || simulator.loading}
+            title="Liga/desliga o simulador para a conta selecionada"
+          >
+            {simulatorEnabled ? 'Parar BOT' : 'Ligar BOT'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void simulator.resetSimulator();
+            }}
+            className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+            disabled={!selectedAccountId || simulator.loading}
+            title="Reseta carteira simulada para $50,00"
+          >
+            Reset Sim
+          </button>
+        </div>
 
         {/* Status de conexão */}
         <div className="flex items-center gap-2">

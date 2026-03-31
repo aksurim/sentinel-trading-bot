@@ -16,6 +16,16 @@ export interface MarketOrderbookEntry {
   bidDepthTop5: number;
   askDepthTop5: number;
   imbalancePct: number;
+  currentPricePolymarket: number | null;
+  priceToBeatPolymarket: number | null;
+  deltaPolymarket: number | null;
+  capturedAtPolymarket: number | null;
+  currentPriceBinance: number | null;
+  priceToBeatBinance: number | null;
+  deltaBinance: number | null;
+  capturedAtBinance: number | null;
+  isWindowReady: boolean;
+  blockedReason: 'AGUARDANDO_NOVA_JANELA' | 'AGUARDANDO_CAPTURA_BEAT' | null;
   source: 'polymarket:ws';
   updatedAt: number;
 }

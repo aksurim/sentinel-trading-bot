@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import { TrendingUp, Activity, Award, Target } from 'lucide-react';
 import { useBotStore } from '@/store/botStore';
+import { useSimulatorStore } from '@/store/simulatorStore';
 import { usePositionStore } from '@/store/positionStore';
 import { useSignalStore } from '@/store/signalStore';
 
@@ -56,6 +57,7 @@ const MetricCard: React.FC<MetricProps> = ({ label, value, icon, trend, isFresh 
 
 export const StatusBar: React.FC = () => {
   const botStatus = useBotStore((state) => state.botStatus);
+  const simulatorSummary = useSimulatorStore((state) => state.summary);
   const [metrics, setMetrics] = useState(() => [
     {
       label: 'PnL Hoje',
@@ -107,31 +109,41 @@ export const StatusBar: React.FC = () => {
 
       const isFresh = botStatus === 'CONNECTED';
 
+      const simulatorTrades = simulatorSummary?.totalTrades ?? 0;
+      const simulatorPnl = simulatorSummary?.realizedPnlUsdc ?? 0;
+      const simulatorOpen = simulatorSummary?.openPosition ? 1 : 0;
+      const simulatorWinRate =
+        simulatorSummary && simulatorSummary.sellCount > 0
+          ? Number(((simulatorSummary.trades.filter((trade) => (trade.realizedPnlUsdc ?? 0) > 0).length /
+              simulatorSummary.sellCount) *
+              100).toFixed(0))
+          : null;
+
       setMetrics([
         {
           label: 'PnL Hoje',
-          value: `${totalPnl >= 0 ? '+' : ''}$${totalPnl.toFixed(2)}`,
-          trend: Number((totalPnl / 100).toFixed(2)),
+          value: `${(simulatorSummary ? simulatorPnl : totalPnl) >= 0 ? '+' : ''}$${(simulatorSummary ? simulatorPnl : totalPnl).toFixed(2)}`,
+          trend: Number(((simulatorSummary ? simulatorPnl : totalPnl) / 100).toFixed(2)),
           icon: <TrendingUp size={18} className="text-green-400" />,
           isFresh,
         },
         {
           label: 'Trades Hoje',
-          value: String(executedSignals),
+          value: String(simulatorSummary ? simulatorTrades : executedSignals),
           trend: 0,
           icon: <Activity size={18} className="text-cyan-400" />,
           isFresh,
         },
         {
           label: 'Win Rate',
-          value: `${winRate.toFixed(0)}%`,
-          trend: Number((winRate / 10).toFixed(2)),
+          value: `${(simulatorSummary && simulatorWinRate !== null ? simulatorWinRate : winRate).toFixed(0)}%`,
+          trend: Number(((simulatorSummary && simulatorWinRate !== null ? simulatorWinRate : winRate) / 10).toFixed(2)),
           icon: <Award size={18} className="text-amber-400" />,
           isFresh,
         },
         {
           label: 'Posições Abertas',
-          value: String(openPositions.length),
+          value: String(simulatorSummary ? simulatorOpen : openPositions.length),
           trend: undefined,
           icon: <Target size={18} className="text-red-400" />,
           isFresh,
@@ -143,7 +155,7 @@ export const StatusBar: React.FC = () => {
     const interval = setInterval(refreshAggregates, 5000);
 
     return () => clearInterval(interval);
-  }, [botStatus]);
+  }, [botStatus, simulatorSummary]);
 
   return (
     <div className="h-auto bg-slate-950 border-b border-slate-700 px-4 py-3">

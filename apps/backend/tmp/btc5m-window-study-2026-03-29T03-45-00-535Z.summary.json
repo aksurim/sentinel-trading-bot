@@ -1,0 +1,44 @@
+{
+  "generatedAt": "2026-03-29T03:45:00.535Z",
+  "config": {
+    "maxMarkets": 2,
+    "sampleMs": 1000,
+    "startCountdownSec": 240,
+    "stopCountdownSec": 75,
+    "durationSeconds": null
+  },
+  "markets": [
+    {
+      "marketId": "1752644",
+      "slug": "btc-updown-5m-1774755300",
+      "marketStartTs": 1774755300000,
+      "marketEndTs": 1774755600000,
+      "samplesInWindow": 126,
+      "readySamples": 0,
+      "gapAbsOver10": 0,
+      "gapAbsOver20": 0,
+      "avgGapAbs": null,
+      "maxGapAbs": null,
+      "avgSpread": 0.010873015873015882,
+      "avgImbalanceAbs": 0,
+      "note": "Gap forte nao observado neste mercado com recorte atual."
+    },
+    {
+      "marketId": "1752649",
+      "slug": "btc-updown-5m-1774755600",
+      "marketStartTs": 1774755600000,
+      "marketEndTs": 1774755900000,
+      "samplesInWindow": 165,
+      "readySamples": 165,
+      "gapAbsOver10": 2,
+      "gapAbsOver20": 0,
+      "avgGapAbs": 3.301938670247204,
+      "maxGapAbs": 18.833445096432115,
+      "avgSpread": 0.010848484848484857,
+      "avgImbalanceAbs": 0.08968607045874327,
+      "note": "Gap forte nao observado neste mercado com recorte atual."
+    }
+  ],
+  "sampleCount": 291,
+  "interrupted": false
+}

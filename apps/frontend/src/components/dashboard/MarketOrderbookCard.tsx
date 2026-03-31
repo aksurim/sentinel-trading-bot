@@ -70,6 +70,37 @@ export function MarketOrderbookCard() {
     return `${minutes}:${restSeconds}`;
   };
 
+  const formatUsd = (value: number | null): string => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return '--';
+    }
+
+    return `$${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const formatDelta = (value: number | null): string => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return '--';
+    }
+
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const formatCaptureTime = (epochMs: number | null): string => {
+    if (typeof epochMs !== 'number' || !Number.isFinite(epochMs)) {
+      return '--';
+    }
+
+    return new Date(epochMs).toLocaleTimeString('pt-BR', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+  };
+
   const computeRealtimeSecondsRemaining = (): number => {
     if (!newestEntry?.marketEndAt) {
       return newestEntry?.secondsRemaining ?? 0;
@@ -157,6 +188,33 @@ export function MarketOrderbookCard() {
           ) : null}
           <div className="mt-1 text-slate-400">
             marketId: {newestEntry.marketId.slice(0, 12)}...
+          </div>
+          <div className="mt-2 grid grid-cols-1 gap-2 text-[11px] lg:grid-cols-2">
+            <div className="rounded border border-slate-800 bg-slate-900/60 px-2 py-1.5">
+              <div className="mb-1 font-semibold text-cyan-300">Polymarket</div>
+              <div className="text-slate-300">Current: <span className="font-mono">{formatUsd(newestEntry.currentPricePolymarket)}</span></div>
+              <div className="text-slate-300">Beat: <span className="font-mono">{formatUsd(newestEntry.priceToBeatPolymarket)}</span></div>
+              <div className="text-slate-300">Delta: <span className={`font-mono ${typeof newestEntry.deltaPolymarket === 'number' && newestEntry.deltaPolymarket >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{formatDelta(newestEntry.deltaPolymarket)}</span></div>
+              <div className="text-slate-500">Capturado: {formatCaptureTime(newestEntry.capturedAtPolymarket)} ET</div>
+            </div>
+            <div className="rounded border border-slate-800 bg-slate-900/60 px-2 py-1.5">
+              <div className="mb-1 font-semibold text-amber-300">Binance</div>
+              <div className="text-slate-300">Current: <span className="font-mono">{formatUsd(newestEntry.currentPriceBinance)}</span></div>
+              <div className="text-slate-300">Beat: <span className="font-mono">{formatUsd(newestEntry.priceToBeatBinance)}</span></div>
+              <div className="text-slate-300">Delta: <span className={`font-mono ${typeof newestEntry.deltaBinance === 'number' && newestEntry.deltaBinance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{formatDelta(newestEntry.deltaBinance)}</span></div>
+              <div className="text-slate-500">Capturado: {formatCaptureTime(newestEntry.capturedAtBinance)} ET</div>
+            </div>
+          </div>
+          <div className="mt-2 text-[11px]">
+            {newestEntry.isWindowReady ? (
+              <span className="text-emerald-300">Janela pronta para operar.</span>
+            ) : (
+              <span className="text-amber-300">
+                {newestEntry.blockedReason === 'AGUARDANDO_NOVA_JANELA'
+                  ? 'Aguardando próxima janela para operar.'
+                  : 'Aguardando captura de metas da janela.'}
+              </span>
+            )}
           </div>
         </div>
       )}

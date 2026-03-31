@@ -24,17 +24,45 @@
 
 import React from 'react';
 import { useBtcStore } from '@/store/btcStore';
+import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { useDataFreshness } from '@/hooks/useDataFreshness';
 import { FreshnessIndicator } from '@/components/ui/FreshnessIndicator';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 
+const STRATEGY_ID = 'btc5min';
+const MARKET_KEY = 'btc-updown-5m';
+
 export const BtcPriceChart: React.FC = () => {
   const { candles, referencePrice, lastPrice, priceChange } = useBtcStore();
+  const entriesByTokenId = useMarketOrderbookStore((state) => state.entriesByTokenId);
   const freshness = useDataFreshness('btc:price:live', 5000);
+
+  const newestEntry = React.useMemo(() => {
+    return Object.values(entriesByTokenId)
+      .filter((entry) => entry.strategyId === STRATEGY_ID && entry.marketKey === MARKET_KEY && entry.isActive)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+  }, [entriesByTokenId]);
 
   const formattedPrice = lastPrice > 0 ? `$${lastPrice.toLocaleString('pt-BR')}` : '--';
   const priceChangeColor = priceChange >= 0 ? 'text-green-400' : 'text-red-400';
   const priceChangeSign = priceChange >= 0 ? '+' : '';
+
+  const formatUsd = (value: number | null): string => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return '--';
+    }
+
+    return `$${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  const formatDelta = (value: number | null): string => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return '--';
+    }
+
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
 
   return (
     <div className="flex flex-col h-96 bg-black border border-slate-700 rounded-lg overflow-hidden">
@@ -94,6 +122,12 @@ export const BtcPriceChart: React.FC = () => {
         <div>
           <div className="text-xs text-slate-500 mb-1">Preço Atual</div>
           <div className="text-lg font-bold text-slate-100">{formattedPrice}</div>
+          <div className="mt-2 text-[11px] text-slate-400">
+            Meta Binance: <span className="font-mono text-amber-300">{formatUsd(newestEntry?.priceToBeatBinance ?? null)}</span>
+          </div>
+          <div className="text-[11px] text-slate-400">
+            Delta Binance: <span className={`font-mono ${typeof newestEntry?.deltaBinance === 'number' && newestEntry.deltaBinance >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>{formatDelta(newestEntry?.deltaBinance ?? null)}</span>
+          </div>
         </div>
         <div className={`text-right ${priceChangeColor}`}>
           <div className="flex items-center gap-1">

@@ -158,6 +158,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         {/* Top Bar */}
         <TopBar
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
+          backendUrl={backendUrl}
           accounts={accounts}
           selectedAccountId={selectedAccountId}
           onSelectAccount={setSelectedAccountId}

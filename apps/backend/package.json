@@ -8,6 +8,8 @@
   "scripts": {
     "build": "nest build",
     "check:module-cycles": "node scripts/check-module-cycles.js",
+    "collect:btc5m:study": "ts-node scripts/collect-btc5m-window-study.ts",
+    "simulate:btc5m:brain-gates": "ts-node scripts/simulate-btc5m-brain-gates.ts",
     "dev": "nest start --watch",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",

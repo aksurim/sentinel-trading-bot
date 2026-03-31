@@ -15,6 +15,7 @@ import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { HeartbeatService } from '../executor/heartbeat.service';
 import { BtcPriceUpdateEvent, BinanceWsService } from '../polymarket/binance-ws.service';
+import { Btc5mWindowStateService } from '../polymarket/btc5m-window-state.service';
 import { PolyStreamService } from '../polymarket/poly-stream.service';
 import { PolymarketWsService } from '../polymarket/websocket.service';
 import { RedisService } from '../redis/redis.service';
@@ -95,6 +96,16 @@ interface MarketOrderbookPayload {
   bidDepthTop5: number;
   askDepthTop5: number;
   imbalancePct: number;
+  currentPricePolymarket: number | null;
+  priceToBeatPolymarket: number | null;
+  deltaPolymarket: number | null;
+  capturedAtPolymarket: number | null;
+  currentPriceBinance: number | null;
+  priceToBeatBinance: number | null;
+  deltaBinance: number | null;
+  capturedAtBinance: number | null;
+  isWindowReady: boolean;
+  blockedReason: 'AGUARDANDO_NOVA_JANELA' | 'AGUARDANDO_CAPTURA_BEAT' | null;
   timestamp: number;
   source: 'polymarket:ws';
 }
@@ -108,6 +119,7 @@ const POSITION_UPDATE_EVENT = 'position:update';
 const POSITION_EARLY_EXIT_EVENT = 'position:early_exit';
 const BOT_LOG_EVENT = 'bot:log';
 const MARKET_ORDERBOOK_EVENT = 'market:orderbook';
+const MARKET_ORDERBOOK_LIVE_KEY = 'btc5m:orderbook:live';
 const POSITION_EARLY_EXIT_CHANNEL = 'position:early_exit';
 
 @Injectable()
@@ -144,6 +156,7 @@ export class DashboardGateway
     private readonly prismaService: PrismaService,
     private readonly heartbeatService: HeartbeatService,
     private readonly binanceWsService: BinanceWsService,
+    private readonly btc5mWindowStateService: Btc5mWindowStateService,
     private readonly polyStreamService: PolyStreamService,
     private readonly polymarketWsService: PolymarketWsService,
     private readonly redisService: RedisService,
@@ -442,6 +455,7 @@ export class DashboardGateway
     const wsStatus = this.polymarketWsService.getStatus();
     const assetIds = wsStatus.subscribedAssetIds;
     const currentMarket = this.polyStreamService.getStatus();
+    const windowSnapshot = this.btc5mWindowStateService.getSnapshot();
     const marketId = currentMarket.currentMarketId ?? 'unknown';
     const marketKey = 'btc-updown-5m';
     const strategyId = 'btc5min';
@@ -452,6 +466,8 @@ export class DashboardGateway
     const secondsRemaining = Number.isFinite(marketEndMs)
       ? Math.max(0, Math.floor((marketEndMs - Date.now()) / 1000))
       : 0;
+
+    const emittedPayloads: MarketOrderbookPayload[] = [];
 
     for (const assetId of assetIds) {
       const bestBidAskSnapshot = this.polymarketWsService.getBestBidAskSnapshot(assetId);
@@ -486,7 +502,7 @@ export class DashboardGateway
       const askDepthTop5 = this.sumDepthTop5(depthSnapshot?.asks ?? []);
       const imbalancePct = this.calculateImbalancePct(bidDepthTop5, askDepthTop5);
 
-      this.emitMarketOrderbook({
+      const payload: MarketOrderbookPayload = {
         strategyId,
         marketKey,
         marketId,
@@ -502,9 +518,34 @@ export class DashboardGateway
         bidDepthTop5,
         askDepthTop5,
         imbalancePct,
+        currentPricePolymarket: windowSnapshot?.currentPricePolymarket ?? null,
+        priceToBeatPolymarket: windowSnapshot?.priceToBeatPolymarket ?? null,
+        deltaPolymarket: windowSnapshot?.deltaPolymarket ?? null,
+        capturedAtPolymarket: windowSnapshot?.capturedAtPolymarket ?? null,
+        currentPriceBinance: windowSnapshot?.currentPriceBinance ?? null,
+        priceToBeatBinance: windowSnapshot?.priceToBeatBinance ?? null,
+        deltaBinance: windowSnapshot?.deltaBinance ?? null,
+        capturedAtBinance: windowSnapshot?.capturedAtBinance ?? null,
+        isWindowReady: windowSnapshot?.isWindowReady ?? false,
+        blockedReason: windowSnapshot?.blockedReason ?? null,
         timestamp: Date.now(),
         source: 'polymarket:ws',
+      };
+
+      emittedPayloads.push(payload);
+      this.emitMarketOrderbook(payload);
+    }
+
+    if (emittedPayloads.length > 0) {
+      const serialized = JSON.stringify({
+        marketId,
+        marketKey,
+        strategyId,
+        timestamp: Date.now(),
+        entries: emittedPayloads,
       });
+
+      void this.redisService.set(MARKET_ORDERBOOK_LIVE_KEY, serialized, 15);
     }
   }
 

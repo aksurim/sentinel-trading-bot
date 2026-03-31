@@ -102,6 +102,16 @@ interface MarketOrderbookPayload {
   bidDepthTop5: number;
   askDepthTop5: number;
   imbalancePct: number;
+  currentPricePolymarket: number | null;
+  priceToBeatPolymarket: number | null;
+  deltaPolymarket: number | null;
+  capturedAtPolymarket: number | null;
+  currentPriceBinance: number | null;
+  priceToBeatBinance: number | null;
+  deltaBinance: number | null;
+  capturedAtBinance: number | null;
+  isWindowReady: boolean;
+  blockedReason: 'AGUARDANDO_NOVA_JANELA' | 'AGUARDANDO_CAPTURA_BEAT' | null;
   timestamp: number;
   source: 'polymarket:ws';
 }
@@ -429,6 +439,44 @@ export function useSocket(params: UseSocketParams): void {
         bidDepthTop5: Number.isFinite(payload.bidDepthTop5) ? payload.bidDepthTop5 : 0,
         askDepthTop5: Number.isFinite(payload.askDepthTop5) ? payload.askDepthTop5 : 0,
         imbalancePct: Number.isFinite(payload.imbalancePct) ? payload.imbalancePct : 0,
+        currentPricePolymarket:
+          typeof payload.currentPricePolymarket === 'number' && Number.isFinite(payload.currentPricePolymarket)
+            ? payload.currentPricePolymarket
+            : null,
+        priceToBeatPolymarket:
+          typeof payload.priceToBeatPolymarket === 'number' && Number.isFinite(payload.priceToBeatPolymarket)
+            ? payload.priceToBeatPolymarket
+            : null,
+        deltaPolymarket:
+          typeof payload.deltaPolymarket === 'number' && Number.isFinite(payload.deltaPolymarket)
+            ? payload.deltaPolymarket
+            : null,
+        capturedAtPolymarket:
+          typeof payload.capturedAtPolymarket === 'number' && Number.isFinite(payload.capturedAtPolymarket)
+            ? payload.capturedAtPolymarket
+            : null,
+        currentPriceBinance:
+          typeof payload.currentPriceBinance === 'number' && Number.isFinite(payload.currentPriceBinance)
+            ? payload.currentPriceBinance
+            : null,
+        priceToBeatBinance:
+          typeof payload.priceToBeatBinance === 'number' && Number.isFinite(payload.priceToBeatBinance)
+            ? payload.priceToBeatBinance
+            : null,
+        deltaBinance:
+          typeof payload.deltaBinance === 'number' && Number.isFinite(payload.deltaBinance)
+            ? payload.deltaBinance
+            : null,
+        capturedAtBinance:
+          typeof payload.capturedAtBinance === 'number' && Number.isFinite(payload.capturedAtBinance)
+            ? payload.capturedAtBinance
+            : null,
+        isWindowReady: payload.isWindowReady === true,
+        blockedReason:
+          payload.blockedReason === 'AGUARDANDO_NOVA_JANELA' ||
+          payload.blockedReason === 'AGUARDANDO_CAPTURA_BEAT'
+            ? payload.blockedReason
+            : null,
         source: payload.source,
         updatedAt: payload.timestamp || Date.now(),
       });

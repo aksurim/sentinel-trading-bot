@@ -4,13 +4,8 @@ import { PolymarketModule } from '../polymarket/polymarket.module';
 import { RedisModule } from '../redis/redis.module';
 import { DatabaseModule } from '../database/database.module';
 import { ExecutorModule } from '../executor/executor.module';
-import { Btc5minAnalyzer } from './btc5min/btc5min.analyzer';
-import { LatencyMonitorService } from './btc5min/latency-monitor.service';
-import { OracleTrackerService } from './btc5min/oracle-tracker.service';
+import { SimulatorModule } from '../simulator/simulator.module'; // <-- IMPORTANTE
 import { Btc5minStrategy } from './btc5min/btc5min.strategy';
-import { ExitConfigService } from './btc5min/exit-config.service';
-import { ExitConfigController } from './btc5min/exit-config.controller';
-import { ExitManagerService } from './btc5min/exit-manager.service';
 import { SignalBusService } from './signal-bus.service';
 import { StrategyConfigController } from './strategy-config.controller';
 import { StrategyConfigService } from './strategy-config.service';
@@ -22,28 +17,18 @@ import { StrategyConfigService } from './strategy-config.service';
     RedisModule,
     DatabaseModule,
     forwardRef(() => ExecutorModule),
+    SimulatorModule, // <-- Módulo do Simulador agora é uma dependência
   ],
   providers: [
     SignalBusService,
-    Btc5minAnalyzer,
     Btc5minStrategy,
-    LatencyMonitorService,
-    OracleTrackerService,
-    ExitConfigService,
-    ExitManagerService,
     StrategyConfigService,
   ],
-  controllers: [ExitConfigController, StrategyConfigController],
+  controllers: [StrategyConfigController],
   exports: [
     SignalBusService,
-    Btc5minAnalyzer,
     Btc5minStrategy,
-    LatencyMonitorService,
-    OracleTrackerService,
-    ExitConfigService,
-    ExitManagerService,
     StrategyConfigService,
   ],
 })
 export class StrategiesModule {}
-

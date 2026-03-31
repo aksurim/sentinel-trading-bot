@@ -3,6 +3,351 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-03-29] — Correção do simulador: PnL por token Polymarket (não BTC spot)
+
+**Tipo:** Correção Funcional
+
+**Problema observado:**
+- O simulador registrava BUY/SELL com preço em escala de BTC spot e stake fixa de `$2`, gerando PnL visualmente próximo de zero em cenários de movimento relevante.
+
+**Causa raiz:**
+- Cálculo de compra/venda baseado em referência de `btc:price:live` (spot), enquanto o mercado operado é binário por token (`0..1`) na Polymarket.
+
+**Solução aplicada:**
+- Simulador passou a executar com base no orderbook da Polymarket:
+  - BUY em `bestAsk` do token selecionado
+  - SELL em `bestBid` do mesmo token
+  - limite por liquidez (`askDepthTop5`/`bidDepthTop5`)
+  - fechamento parcial quando profundidade não cobre 100% da posição
+- Inclusão explícita de direção `UP`/`DOWN` em trades para exibição na aba Trade.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.types.ts`
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/frontend/src/store/simulatorStore.ts`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+- `apps/backend/src/simulator/README.md`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-03-29] — Simulador funcional na Dashboard (BOT + Trade + saldo)
+
+**Tipo:** Implementacao Funcional (Simulacao)
+
+**Entrega solicitada:**
+- Botao de ligar/desligar BOT na dashboard.
+- Carteira de simulacao com valor inicial de **$50,00**.
+- Aposta maxima por operacao de **$2,00**.
+- Registro de compra/venda simulada visivel na aba **Trade**.
+- Saldo acumulado e PnL refletidos na UI.
+
+**Solução aplicada:**
+- Backend:
+  - Criado modulo `simulator` com endpoints protegidos por JWT:
+    - `GET /simulator/:accountId/state`
+    - `POST /simulator/:accountId/toggle`
+    - `POST /simulator/:accountId/reset?confirm=true`
+  - Loop de simulacao periodico (3s) com regras:
+    - abre BUY com stake ate `$2` respeitando saldo;
+    - fecha SELL apos curto intervalo, calculando resultado;
+    - atualiza saldo, posicao aberta e historico de trades.
+  - Persistencia de estado/trades via Redis por conta.
+- Frontend:
+  - Botao do TopBar ligado ao backend (Ligar BOT / Parar BOT + Reset Sim).
+  - Nova rota `/dashboard/trade` com tabela de BUY/SELL, PnL e saldo apos trade.
+  - StatusBar passou a refletir metricas do simulador quando disponiveis.
+  - Sidebar atualizada com menu `Trade`.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.types.ts`
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/src/simulator/simulator.controller.ts`
+- `apps/backend/src/simulator/simulator.module.ts`
+- `apps/backend/src/app.module.ts`
+- `apps/frontend/src/store/simulatorStore.ts`
+- `apps/frontend/src/hooks/useSimulator.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `apps/frontend/src/components/layout/DashboardLayout.tsx`
+- `apps/frontend/src/components/layout/Sidebar.tsx`
+- `apps/frontend/src/components/layout/StatusBar.tsx`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+
+**Validacao executada:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+- Smoke end-to-end via API (login + toggle + leitura de estado):
+  - trades aumentaram com simulador ligado
+  - saldo atualizado conforme fluxo BUY/SELL
+
+## [2026-03-29] — Fechamento P6 (DRY_RUN) e conclusao da trilha paralela BTC5M
+
+**Tipo:** Validacao Final + Go/No-Go
+
+**Evidencias executadas:**
+- Simulacao de gate operacional (A/B/C):
+  - Comando: `pnpm --filter backend simulate:btc5m:brain-gates`
+  - Resultado:
+    - A (antes da janela) -> `HOLD`
+    - B (inicio no meio da janela) -> `HOLD`
+    - C (apos virada + capturas) -> `ENTER_BUY_YES`
+- Consistencia de deltas no artefato de coleta real:
+  - Arquivo: `apps/backend/tmp/btc5m-window-study-2026-03-29T03-45-00-535Z.raw.json`
+  - `sampleCount=291`, `validTriplets=165`, `inconsistency=false`
+  - Mercado `1752649` com `ready=165/165` e triplas delta validas.
+
+**Veredito:**
+- **GO** para encerrar checklist paralelo e retomar o fluxo do checklist oficial.
+
+**Observacao:**
+- O item NO-GO permanece como criterio de rejeicao futuro (nao acionado nesta rodada).
+
+## [2026-03-29] — Implementacao do cerebro simples v1 (analise + acao)
+
+**Tipo:** Implementacao Funcional (DRY_RUN-first)
+
+**Contexto:**
+- Estrategia 1 v1 foi aprovada com entrada por gap realista e saida por momento.
+- Era necessario transformar as regras em motor de decisao operacional no backend.
+
+**Solução aplicada:**
+- Criado `Btc5minBrainAnalyzerService` com:
+  - gate de janela (`4:00 -> 1:15`),
+  - bloqueio por `isWindowReady/blockedReason`,
+  - gatilho por `gapAbs` (`8` candidato, `12` forte),
+  - filtro de book (`spread <= 0.02`, `|imbalance| >= 8`),
+  - confirmacao por consistencia de ticks.
+- Criado `Btc5minBrainActionService` com:
+  - publicacao de sinal estruturado para a conta,
+  - bloqueio por posicao aberta no mesmo mercado,
+  - log de decisao/acao para auditoria.
+- `Btc5minStrategy` passou a operar pelo brain v1 no ciclo principal (intervalo 5s),
+  com log de decisao por mercado/conta.
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min-brain.types.ts`
+- `apps/backend/src/strategies/btc5min/btc5min-brain-analyzer.service.ts`
+- `apps/backend/src/strategies/btc5min/btc5min-brain-action.service.ts`
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+- `apps/backend/src/strategies/strategies.module.ts`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Validacao executada:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter backend simulate:btc5m:brain-gates` ✅
+  - B (inicio no meio): `HOLD`
+  - A (antes da janela): `HOLD`
+  - C (apos virada e capturas): `ENTER_BUY_YES`
+
+**Como evitar no futuro:**
+- Sempre acoplar regra de entrada a gate de janela + filtro de book antes de habilitar simulacao de acao.
+- Registrar motivos de HOLD/ENTRY para facilitar ajuste fino sem tentativa cega.
+
+## [2026-03-29] — Estrategia 1 v1 calibrada: entrada por gap realista + saida por momento
+
+**Tipo:** Definicao de Regra Operacional
+
+**Contexto:**
+- Coleta inicial confirmou que `gapAbs >= 20` e raro no cotidiano.
+- Decisao do operador: nao depender de alvo percentual fixo para venda; priorizar realizacao por momento.
+
+**Decisao aplicada:**
+- Publicado documento de estrategia inicial:
+  - `docs/estrategias/BTC5M_ESTRATEGIA1_V1.md`
+- Limiar de entrada v1 aprovado para simulacao:
+  - candidata `gapAbs >= 8`
+  - forte `gapAbs >= 12`
+  - filtros de book: `spread <= 0.02` e `|imbalance| >= 8`
+- Regra de saida v1:
+  - lucro liquido minimo por microestrutura (ticks apos custos),
+  - saida imediata por enfraquecimento/virada de momento,
+  - sem alvo percentual fixo como criterio principal.
+
+**Arquivos alterados:**
+- `docs/estrategias/BTC5M_ESTRATEGIA1_V1.md`
+- `docs/estrategias/BTC5M_CONTRATO_PRICE_BEAT.md`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Proximo passo liberado:**
+- Implementar cerebro simples v1 (analise + acao) em `DRY_RUN`, com logs de decisao e saida.
+
+## [2026-03-29] — Coletor analitico BTC5m (deltas + orderbook) para calibracao da Estrategia 1
+
+**Tipo:** Melhoria de Observabilidade + Base de Pesquisa
+
+**Causa raiz:**
+- Antes do motor de decisao, faltava um coletor estruturado para validar se a janela `4:00 -> 1:15` possui oportunidade repetivel com base em deltas e microestrutura de orderbook.
+
+**Solução aplicada:**
+- Criado script `collect-btc5m-window-study.ts` para coleta por mercado:
+  - deltas Polymarket/Binance + `deltaGap`;
+  - prontidao da janela (`isWindowReady`, `blockedReason`);
+  - movimento de orderbook (spread, midpoint, depth top5, imbalance e variacoes por token).
+- Dashboard passou a persistir snapshot agregado de orderbook em Redis (`btc5m:orderbook:live`) para desacoplar coleta do frontend.
+- Adicionado comando dedicado no backend:
+  - `pnpm --filter backend collect:btc5m:study -- ...`
+- Documentacao de uso adicionada em `apps/backend/scripts/README_collect_btc5m_window_study.md`.
+
+**Arquivos alterados:**
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/backend/scripts/collect-btc5m-window-study.ts`
+- `apps/backend/scripts/README_collect_btc5m_window_study.md`
+- `apps/backend/package.json`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Validacao executada (smoke):**
+- Comando: `pnpm --filter backend collect:btc5m:study -- --max-markets=1 --duration-seconds=30 --start-countdown=300 --stop-countdown=0`
+- Artefatos gerados sem falha:
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-26-12-926Z.summary.json`
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-26-12-926Z.raw.json`
+
+**Robustez adicional aplicada:**
+- Coletor agora salva resultado parcial ao receber `SIGINT/SIGTERM` (CTRL+C), evitando perda de coleta longa.
+- Smoke test pós-ajuste:
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-35-34-622Z.summary.json`
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-35-34-622Z.raw.json`
+
+**Coleta real (2 mercados) concluída:**
+- Execução: `--max-markets=2 --sample-ms=1000 --start-countdown=240 --stop-countdown=75`
+- Artefatos:
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-45-00-535Z.summary.json`
+  - `apps/backend/tmp/btc5m-window-study-2026-03-29T03-45-00-535Z.raw.json`
+- Resultado resumido:
+  - Mercado `1752644`: amostras no recorte, porém `isWindowReady=false` (bloqueado em `AGUARDANDO_NOVA_JANELA`), sem `deltaGap` útil.
+  - Mercado `1752649`: 165 amostras válidas, `avgGapAbs=3.30`, `maxGapAbs=18.83`, `gapAbs>=10` em 2 frames, `gapAbs>=20` não observado.
+
+**Como evitar no futuro:**
+- Toda nova estrategia deve iniciar com coleta observavel e criterio GO/NO-GO antes de codificar regras de entrada/saida.
+
+## [2026-03-29] — Trilha paralela: validação visual concluída (P3/P4)
+
+**Tipo:** Validação Funcional + Ajuste de UX Operacional
+
+**Contexto:**
+- Após publicação do payload de janela no socket (`market:orderbook`), foi executada validação visual na dashboard com confirmação do operador.
+
+**Resultado validado:**
+- Cards exibindo dados de janela em tempo real:
+  - `Current Price`, `Price to Beat`, `Delta` (Polymarket e Binance)
+  - status de prontidão (`isWindowReady`) e bloqueio quando aplicável
+- Atualização de mercado sem reload e sem campos críticos indefinidos.
+- Indicadores operacionais restaurados no topo:
+  - badge de modo (`MODO SIMULADO`/`CAPITAL REAL`)
+  - botão visual `Ligar bot`.
+
+**Arquivos impactados no ciclo:**
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/components/dashboard/MarketOrderbookCard.tsx`
+- `apps/frontend/src/components/charts/BtcPriceChart.tsx`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Próxima etapa liberada:**
+- Iniciar P5/P6 com foco em coletor analítico por janela (incluindo orderbook) para calibração da estratégia 1.
+
+## [2026-03-28] — Trilha paralela P3: payload realtime de janela BTC5m no socket dashboard
+
+**Tipo:** Melhoria Funcional + Integração Backend/Frontend
+
+**Causa raiz:**
+- O evento `market:orderbook` entregava somente dados de book, sem os campos de janela (`current/beat/delta`, prontidao e bloqueio) definidos no contrato P0.
+
+**Solução aplicada:**
+- `DashboardGateway` passou a integrar `Btc5mWindowStateService.getSnapshot()` no payload `market:orderbook`.
+- O payload agora publica, por evento:
+  - `currentPricePolymarket`, `priceToBeatPolymarket`, `deltaPolymarket`, `capturedAtPolymarket`
+  - `currentPriceBinance`, `priceToBeatBinance`, `deltaBinance`, `capturedAtBinance`
+  - `isWindowReady`, `blockedReason`
+- Frontend atualizado para aceitar e normalizar estes campos no `useSocket` e persisti-los no `marketOrderbookStore` sem `undefined` critico.
+
+**Arquivos alterados:**
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Validação executada:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Como evitar no futuro:**
+- Sempre versionar o contrato de payload realtime e refletir a mudança no hook + store no mesmo PR.
+- Publicar defaults explícitos (`null`/`false`) no backend para evitar quebra silenciosa no frontend.
+
+## [2026-03-28] — Trilha paralela P2: meta Binance sincronizada por janela BTC5m
+
+**Tipo:** Melhoria Funcional + Observabilidade
+
+**Causa raiz:**
+- O estado produtivo da janela tinha apenas o fluxo Polymarket (Current/Beat), deixando os campos Binance nulos e sem sincronismo de meta por mercado.
+
+**Solução aplicada:**
+- `Btc5mWindowStateService` passou a assinar `BinanceWsService.onPriceUpdate`.
+- `currentPriceBinance` agora atualiza em tempo real no snapshot da janela.
+- `priceToBeatBinance` passou a ser capturado uma unica vez por mercado, sincronizado com a captura do beat Polymarket.
+- `deltaBinance` passou a ser calculado continuamente (`currentPriceBinance - priceToBeatBinance`).
+- Adicionado fallback com log claro para atraso de tick Binance apos captura Polymarket.
+- `isWindowReady` agora exige os dois beats (`Polymarket + Binance`).
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/btc5m-window-state.service.ts`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Validacao executada (P2):**
+- Snapshot vivo confirmou campos Binance preenchidos:
+  - `currentPriceBinance=66401.7`
+  - `priceToBeatBinance=66429.86`
+  - `deltaBinance=-28.16`
+  - `capturedAtBinance=1774744500258`
+- Snapshots versionados por mercado mostraram beats distintos sem vazamento entre janelas:
+  - `marketId=1750814 -> beatBin=66429.86`
+  - `marketId=1752147 -> beatBin=66597.67`
+
+**Como evitar no futuro:**
+- Toda metrica de beat deve ser vinculada a chave versionada por `marketId + marketStartTs`.
+- Criticos de prontidao devem depender de captura completa das duas fontes (Polymarket e Binance).
+
+## [2026-03-28] — Trilha paralela P1: captura produtiva de Current/Beat Polymarket por janela BTC5m
+
+**Tipo:** Melhoria Funcional + Observabilidade
+
+**Causa raiz:**
+- A logica de validacao de `Current Price` e `Price to Beat` estava isolada em script de diagnostico, sem estado produtivo unico no backend.
+
+**Solução aplicada:**
+- Criado `PolymarketPriceWsService` para consumir `crypto_prices_chainlink` em tempo real (BTC/USD), com reconnect e parser robusto.
+- Criado `Btc5mWindowStateService` para manter estado da janela ativa:
+  - mercado atual (`marketId`, `slug`, `startDate`, `endDate`);
+  - `currentPricePolymarket` ao vivo;
+  - `priceToBeatPolymarket` capturado no primeiro tick `timestamp >= startDate`;
+  - `deltaPolymarket` calculado continuamente.
+- Persistencia no Redis com chave viva + chave versionada por mercado:
+  - `btc5m:window:live`
+  - `btc5m:window:market:{marketId}:{marketStartTs}`
+- Rollover limpo: ao trocar mercado, estado reinicia sem reaproveitar beat da janela anterior.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/polymarket-price-ws.service.ts`
+- `apps/backend/src/polymarket/btc5m-window-state.service.ts`
+- `apps/backend/src/polymarket/polymarket.module.ts`
+- `CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md`
+
+**Validacao executada (P1):**
+- Monitor Redis (`btc5m:window:live`) mostrou `currentPricePolymarket` variando continuamente em tempo real.
+- Rollover detectado de `marketId=1750758` para `marketId=1750768` com reset de estado.
+- Captura unica de beat na nova janela:
+  - `BEAT_CAPTURE value=66347.1427863184 capturedAt=1774744200000`
+  - `SUMMARY beatCaptures=1`
+- Conferencia Gamma por slug confirmou consistencia de mercado:
+  - `marketId=1750768 slug=btc-updown-5m-1774744200 active=true closed=false`
+
+**Como evitar no futuro:**
+- Sempre promover logica de script validada para servico produtivo antes de integrar frontend.
+- Vincular metrica de beat ao `startDate` da janela e a chave versionada por mercado para impedir drift entre ciclos.
+
 ## [2026-03-27] — Gate adicional antes de ordem real: DRY_RUN visível na Dashboard
 
 **Tipo:** Governança Operacional + Segurança de Execução

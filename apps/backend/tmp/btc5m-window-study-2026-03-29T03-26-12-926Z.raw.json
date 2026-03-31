@@ -1,0 +1,1229 @@
+{
+  "generatedAt": "2026-03-29T03:26:12.926Z",
+  "config": {
+    "maxMarkets": 1,
+    "sampleMs": 1000,
+    "startCountdownSec": 300,
+    "stopCountdownSec": 0,
+    "durationSeconds": 30
+  },
+  "markets": [
+    {
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "marketStartTs": 1774754700000,
+      "marketEndTs": 1774755000000,
+      "samplesInWindow": 30,
+      "readySamples": 0,
+      "gapAbsOver10": 0,
+      "gapAbsOver20": 0,
+      "avgGapAbs": null,
+      "maxGapAbs": null,
+      "avgSpread": 0.010000000000000004,
+      "avgImbalanceAbs": 0,
+      "note": "Gap forte nao observado neste mercado com recorte atual."
+    }
+  ],
+  "samples": [
+    {
+      "ts": 1774754742582,
+      "iso": "2026-03-29T03:25:42.582Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 257,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3345.88,
+        "askDepthSum": 3345.88,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.385,
+            "spread": 0.01,
+            "imbalancePct": -18.645617894246055,
+            "deltaMidpoint": null,
+            "deltaSpread": null,
+            "deltaImbalancePct": null
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.615,
+            "spread": 0.01,
+            "imbalancePct": 18.645617894246055,
+            "deltaMidpoint": null,
+            "deltaSpread": null,
+            "deltaImbalancePct": null
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754743600,
+      "iso": "2026-03-29T03:25:43.600Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 256,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3212.1000000000004,
+        "askDepthSum": 3212.1000000000004,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": -14.078017496341957,
+            "deltaMidpoint": -0.020000000000000018,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 4.567600397904098
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": 14.078017496341957,
+            "deltaMidpoint": 0.020000000000000018,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -4.567600397904098
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754744609,
+      "iso": "2026-03-29T03:25:44.609Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 255,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3212.1000000000004,
+        "askDepthSum": 3212.1000000000004,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": -14.078017496341957,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": 14.078017496341957,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754745622,
+      "iso": "2026-03-29T03:25:45.622Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 254,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 62411.93000000001,
+        "askDepthSum": 62411.93000000001,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": -0.15992134837041197,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 13.918096147971545
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": 0.15992134837041197,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -13.918096147971545
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754746663,
+      "iso": "2026-03-29T03:25:46.663Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 253,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 62411.93000000001,
+        "askDepthSum": 62411.93000000001,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": -0.15992134837041197,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": 0.15992134837041197,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754747674,
+      "iso": "2026-03-29T03:25:47.674Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 252,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3152.23,
+        "askDepthSum": 3152.23,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 18.22424125143152,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 18.38416259980193
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -18.22424125143152,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -18.38416259980193
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754748682,
+      "iso": "2026-03-29T03:25:48.682Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 251,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3152.23,
+        "askDepthSum": 3152.23,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 18.22424125143152,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -18.22424125143152,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754749687,
+      "iso": "2026-03-29T03:25:49.687Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 250,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3219.42,
+        "askDepthSum": 3219.42,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -2.4221754229022627,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -20.646416674333782
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 2.4221754229022627,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 20.646416674333782
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754750698,
+      "iso": "2026-03-29T03:25:50.698Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 249,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3219.42,
+        "askDepthSum": 3219.42,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -2.4221754229022627,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 2.4221754229022627,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754751708,
+      "iso": "2026-03-29T03:25:51.708Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 248,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3221.7700000000004,
+        "askDepthSum": 3221.7700000000004,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -27.246823950809652,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -24.82464852790739
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 27.246823950809652,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 24.82464852790739
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754752722,
+      "iso": "2026-03-29T03:25:52.722Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 247,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3221.7700000000004,
+        "askDepthSum": 3221.7700000000004,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -27.246823950809652,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 27.246823950809652,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754753737,
+      "iso": "2026-03-29T03:25:53.737Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 246,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3626.72,
+        "askDepthSum": 3626.72,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.345,
+            "spread": 0.01,
+            "imbalancePct": 54.773459213835096,
+            "deltaMidpoint": -0.030000000000000027,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 82.02028316464475
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.655,
+            "spread": 0.01,
+            "imbalancePct": -54.773459213835096,
+            "deltaMidpoint": 0.030000000000000027,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -82.02028316464475
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754754750,
+      "iso": "2026-03-29T03:25:54.750Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 245,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3626.72,
+        "askDepthSum": 3626.72,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.345,
+            "spread": 0.01,
+            "imbalancePct": 54.773459213835096,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.655,
+            "spread": 0.01,
+            "imbalancePct": -54.773459213835096,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754755764,
+      "iso": "2026-03-29T03:25:55.764Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 244,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3436.45,
+        "askDepthSum": 3436.45,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": 14.058403294097104,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -40.71505591973799
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": -14.058403294097104,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 40.71505591973799
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754756776,
+      "iso": "2026-03-29T03:25:56.776Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 243,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3436.45,
+        "askDepthSum": 3436.45,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": 14.058403294097104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": -14.058403294097104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754757779,
+      "iso": "2026-03-29T03:25:57.779Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 242,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2908.16,
+        "askDepthSum": 2908.16,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": 30.058868838028175,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 16.00046554393107
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": -30.058868838028175,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -16.00046554393107
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754758787,
+      "iso": "2026-03-29T03:25:58.787Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 241,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2908.16,
+        "askDepthSum": 2908.16,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.355,
+            "spread": 0.01,
+            "imbalancePct": 30.058868838028175,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.645,
+            "spread": 0.01,
+            "imbalancePct": -30.058868838028175,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754759802,
+      "iso": "2026-03-29T03:25:59.802Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 240,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 4086.38,
+        "askDepthSum": 4086.38,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -4.7034294412169215,
+            "deltaMidpoint": 0.020000000000000018,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -34.762298279245094
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 4.7034294412169215,
+            "deltaMidpoint": -0.020000000000000018,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 34.762298279245094
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754760817,
+      "iso": "2026-03-29T03:26:00.817Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 239,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3758.3,
+        "askDepthSum": 3758.3,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -2.729425538142249,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 1.9740039030746726
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 2.729425538142249,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -1.9740039030746726
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754761823,
+      "iso": "2026-03-29T03:26:01.823Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 238,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3758.3,
+        "askDepthSum": 3758.3,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -2.729425538142249,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 2.729425538142249,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754762826,
+      "iso": "2026-03-29T03:26:02.826Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 237,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3432.6899999999996,
+        "askDepthSum": 3432.6899999999996,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -9.541496610529935,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -6.812071072387686
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 9.541496610529935,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 6.812071072387686
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754763831,
+      "iso": "2026-03-29T03:26:03.831Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 236,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 3432.6899999999996,
+        "askDepthSum": 3432.6899999999996,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -9.541496610529935,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 9.541496610529935,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754764844,
+      "iso": "2026-03-29T03:26:04.844Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 235,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2851.56,
+        "askDepthSum": 2851.56,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 26.795859108698394,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 36.33735571922833
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -26.795859108698394,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -36.33735571922833
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754765857,
+      "iso": "2026-03-29T03:26:05.857Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 234,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2851.56,
+        "askDepthSum": 2851.56,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 26.795859108698394,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -26.795859108698394,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754766870,
+      "iso": "2026-03-29T03:26:06.870Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 233,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2643.87,
+        "askDepthSum": 2643.87,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 2.923366126171104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -23.87249298252729
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -2.923366126171104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 23.87249298252729
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754767884,
+      "iso": "2026-03-29T03:26:07.884Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 232,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2643.87,
+        "askDepthSum": 2643.87,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.365,
+            "spread": 0.01,
+            "imbalancePct": 2.923366126171104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.635,
+            "spread": 0.01,
+            "imbalancePct": -2.923366126171104,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754768890,
+      "iso": "2026-03-29T03:26:08.890Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 231,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2490.91,
+        "askDepthSum": 2490.91,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -30.285718873825235,
+            "deltaMidpoint": 0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -33.20908499999634
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 30.285718873825235,
+            "deltaMidpoint": -0.010000000000000009,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 33.20908499999634
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754769893,
+      "iso": "2026-03-29T03:26:09.893Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 230,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2490.91,
+        "askDepthSum": 2490.91,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.375,
+            "spread": 0.01,
+            "imbalancePct": -30.285718873825235,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.625,
+            "spread": 0.01,
+            "imbalancePct": 30.285718873825235,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754770903,
+      "iso": "2026-03-29T03:26:10.903Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 229,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2947.92,
+        "askDepthSum": 2947.92,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.335,
+            "spread": 0.01,
+            "imbalancePct": -20.170832315666633,
+            "deltaMidpoint": -0.03999999999999998,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 10.114886558158602
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.665,
+            "spread": 0.01,
+            "imbalancePct": 20.170832315666633,
+            "deltaMidpoint": 0.040000000000000036,
+            "deltaSpread": 0,
+            "deltaImbalancePct": -10.114886558158602
+          }
+        ]
+      }
+    },
+    {
+      "ts": 1774754771918,
+      "iso": "2026-03-29T03:26:11.918Z",
+      "marketId": "1752603",
+      "slug": "btc-updown-5m-1774754700",
+      "secondsRemaining": 228,
+      "inTradeWindow": true,
+      "isWindowReady": false,
+      "blockedReason": "AGUARDANDO_NOVA_JANELA",
+      "deltaPolymarket": null,
+      "deltaBinance": null,
+      "deltaGap": null,
+      "deltaGapAbs": null,
+      "orderbook": {
+        "spreadAvg": 0.01,
+        "imbalanceAvg": 0,
+        "bidDepthSum": 2947.92,
+        "askDepthSum": 2947.92,
+        "tokens": [
+          {
+            "tokenId": "95007491630686961429605135963456690958647971340847072441235013808969597241013",
+            "midpoint": 0.335,
+            "spread": 0.01,
+            "imbalancePct": -20.170832315666633,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          },
+          {
+            "tokenId": "66098833862408956251316179692654510274748271708522962100073694763355061280840",
+            "midpoint": 0.665,
+            "spread": 0.01,
+            "imbalancePct": 20.170832315666633,
+            "deltaMidpoint": 0,
+            "deltaSpread": 0,
+            "deltaImbalancePct": 0
+          }
+        ]
+      }
+    }
+  ]
+}
