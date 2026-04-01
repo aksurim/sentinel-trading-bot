@@ -15,11 +15,13 @@ Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarke
 | **Fase 3** | ✅ 100% | Contas Polymarket: CRUD, Encriptação, ClobService |
 | **Fase 4** | ✅ 100% | WebSocket: Polymarket + Binance + Socket.io + Heartbeat |
 | **Fase 5** | ✅ 100% | Estratégia BTC 5min: Analyzer, SignalBus, Executor, DRY_RUN |
-| **Fase 5.X** | ✅ 100% | **NOVO:** Two-Tick Confirmation Strategy implementado |
-| **Fase 6** | 🚧 25% | Dashboard: Base + TradeSignalCard + Componentes |
+| **Fase 5.15.2** | ✅ 100% | Rollover estável com validação multi-virada |
+| **Fase 5.15.4** | ⏳ 0% | **TODO:** Visibilidade DRY_RUN na Dashboard |
+| **Fase 6** | ✅ 60% | Dashboard: Base OK + Contas OK + Dados LIVE ✅ |
+| **Fase 5.2.15** | ⏳ 0% | **BLOQUEADO POR:** 5.15.4 (necessário validar antes ordem real) |
 | **Fase 7** | ⏳ 0% | Testes, Validação e Deploy |
 
-**Última atualização:** 2026-03-31 (Two-Tick Strategy Integrado)
+**Última atualização:** 2026-03-31 23:46 UTC (Dashboard conectada, contas em tempo real)
 
 ### 🔒 Gate pré-operação real (obrigatório)
 
@@ -111,7 +113,24 @@ pnpm --filter frontend dev
 ### 6️⃣ Acessar Dashboard
 ```
 Login: http://localhost:3000
+Username: admin (do .env)
+Password: 231010 (do .env)
 Dashboard: http://localhost:3000/dashboard (após login)
+```
+
+### 7️⃣ Criar Primeira Conta (IMPORTANTE!)
+```
+1. Vá para: http://localhost:3000/dashboard/accounts
+2. Clique em "Adicionar conta"
+3. Preencha com dados do .env:
+   - Nome: Conta Principal
+   - Wallet: 0x09b1d1A57977f5CF6A90EAe61E7F89B1fAc67b60
+   - Private Key: 0x5f16aca2fd39746e5869374b48c590a65ae852d84bc81731990981d1ba6b3576
+   - API Key: 019ccf33-31ed-767b-bd21-50ee6aef80a5
+   - Secret: HgWTg-4dT6Zt2Vnvt3kwb6C9BHCQVMIk8z6VwA3_-xY=
+   - Passphrase: d2cb4a4d34ede478bde0b74244462780785038d0d50b5c3d0145a7674a8dd092
+4. Clique "Salvar"
+5. Volte para /dashboard → dados em TEMPO REAL!
 ```
 
 ---
@@ -277,30 +296,32 @@ Guias principais (leia nesta ordem):
 [✅] Dashboard Gateway (eventos em tempo real)
 ```
 
-### ⏳ Frontend (40% Funcional)
+### ⏳ Frontend (60% Funcional)
 ```
 [✅] Login page (autenticação NextAuth)
-[✅] Dashboard layout (estrutura)
-[✅] Accounts page (listar contas)
-[✅] AccountCard (cards de contas)
-[✅] AddAccountModal (criar conta)
-[✅] Socket.io client hooks
-[✅] Zustand stores (botStore, signalStore)
-[❌] Dashboard renderização (erro "useState in Server Component")
-[❌] Socket.io connection (bloqueado por erro acima)
-[❌] Real-time data sync (sem conexão)
-[❌] Gráficos (vazios sem dados)
-[❌] Painel de latência
-[❌] Monitor de posições
+[✅] Dashboard layout (estrutura + renderização OK)
+[✅] Accounts page (CRUD de contas)
+[✅] AccountCard (cards de contas funcionais)
+[✅] AddAccountModal (criar conta OK)
+[✅] Socket.io client hooks (conectado ✅)
+[✅] Zustand stores (botStore, signalStore, latencyStore, etc)
+[✅] Dashboard renderização (sem erros JavaScript)
+[✅] Socket.io connection (CONECTADO ao backend ✅)
+[✅] Real-time data sync (sinais, preços, logs chegando)
+[✅] Gráficos BTC (candles renderizando)
+[✅] Painel de latência (dados em tempo real)
+[❌] Monitor de posições (estrutura OK, falta dados)
+[❌] Modo DRY_RUN visível na UI (próxima feature)
 ```
 
 ### ⚠️ Conhecidos Issues
 | Issue | Severidade | Status | Rastreador |
 |-------|-----------|--------|-----------|
-| DashboardLayout erro "useState" | CRÍTICO | 🔴 Aberto | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
-| Redis "Connection is closed" | ALTO | 🟡 Intermitente | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
-| HeartbeatService 401 API Key | ALTO | 🟡 Ocasional | [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md) |
-| Gamma API 429 rate limit | MÉDIO | 🟢 Mitigado | Backoff implementado |
+| Dashboard desconectada | ~~CRÍTICO~~ | ✅ RESOLVIDO | Socket.io conectado desde 2026-03-31 |
+| Banco de dados vazio | ~~CRÍTICO~~ | ✅ RESOLVIDO | Contas criadas via dashboard |
+| Redux/Zustand sem dados | ~~CRÍTICO~~ | ✅ RESOLVIDO | Dados em tempo real chegando |
+| DRY_RUN não visível | ALTO | 🔴 ABERTO | Fase 5.15.4 (próximo) |
+| Monitor de posições vazio | MÉDIO | 🟡 PLANEJADO | Após 5.15.4 |
 
 ---
 
