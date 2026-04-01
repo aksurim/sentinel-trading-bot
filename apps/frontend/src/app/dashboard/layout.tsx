@@ -26,6 +26,9 @@ export default async function DashboardPageLayout({
   let accounts: AccountListItem[] = [];
   let activeAccountId: string | undefined;
   try {
+    console.log(`[Dashboard] Fetching accounts from: ${backendUrl}/accounts`);
+    console.log(`[Dashboard] Token exists: ${!!session.backendToken}`);
+
     const response = await fetch(`${backendUrl}/accounts`, {
       headers: {
         Authorization: `Bearer ${session.backendToken}`,
@@ -34,12 +37,20 @@ export default async function DashboardPageLayout({
       cache: 'no-store',
     });
 
+    console.log(`[Dashboard] Accounts response status: ${response.status}`);
+
     if (response.ok) {
       accounts = (await response.json()) as AccountListItem[];
+      console.log(`[Dashboard] Loaded ${accounts.length} accounts`);
       const preferredAccount = accounts.find((account) => account.isActive) ?? accounts[0];
       activeAccountId = preferredAccount?.id;
+      console.log(`[Dashboard] Active account ID: ${activeAccountId}`);
+    } else {
+      const errorText = await response.text();
+      console.error(`[Dashboard] Fetch failed with status ${response.status}: ${errorText}`);
     }
-  } catch {
+  } catch (error) {
+    console.error(`[Dashboard] Exception fetching accounts:`, error);
     accounts = [];
     activeAccountId = undefined;
   }
