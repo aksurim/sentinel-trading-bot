@@ -1,0 +1,59 @@
+ ANALISE_MELHORIAS_USUARIO.md                       |   369 [32m+[m
+ BLUEPRINT.md                                       |    22 [32m+[m[31m-[m
+ CHANGE_LOG.md                                      |   411 [32m+[m
+ CHECK_LIST.md                                      |    47 [32m+[m
+ CHECK_LIST_PARALELO_BTC5M_PRICE_BEAT.md            |   153 [32m+[m
+ EXPLICACAO_TICKS_E_GARANTIAS.md                    |   352 [32m+[m
+ IMPLEMENTACAO_TWO_TICK_STRATEGY.md                 |     0
+ PRICE_TO_BEAT_FIX.md                               |   542 [32m+[m
+ README.md                                          |     5 [32m+[m[31m-[m
+ apps/backend/package.json                          |     2 [32m+[m
+ .../scripts/README_collect_btc5m_window_study.md   |    48 [32m+[m
+ apps/backend/scripts/collect-btc5m-window-study.ts |   536 [32m+[m
+ apps/backend/scripts/simulate-btc5m-brain-gates.ts |   164 [32m+[m
+ .../scripts/verify-btc5m-chainlink-threshold.ts    |     0
+ apps/backend/src/app.module.ts                     |     2 [32m+[m
+ apps/backend/src/dashboard/dashboard.gateway.ts    |    43 [32m+[m[31m-[m
+ .../src/polymarket/btc5m-window-state.service.ts   |   314 [32m+[m
+ .../src/polymarket/polymarket-price-ws.service.ts  |   254 [32m+[m
+ apps/backend/src/polymarket/polymarket.module.ts   |    20 [32m+[m[31m-[m
+ apps/backend/src/simulator/README.md               |    38 [32m+[m
+ apps/backend/src/simulator/simulator.controller.ts |    63 [32m+[m
+ apps/backend/src/simulator/simulator.module.ts     |    12 [32m+[m
+ apps/backend/src/simulator/simulator.service.ts    |   993 [32m++[m
+ apps/backend/src/simulator/simulator.types.ts      |    51 [32m+[m
+ .../btc5min/btc5min-brain-action.service.ts        |   158 [32m+[m
+ .../btc5min/btc5min-brain-analyzer.service.ts      |   357 [32m+[m
+ .../src/strategies/btc5min/btc5min-brain.types.ts  |    36 [32m+[m
+ .../src/strategies/btc5min/btc5min.analyzer.ts     |   922 [32m+[m[31m-[m
+ .../src/strategies/btc5min/btc5min.strategy.ts     |   404 [32m+[m[31m-[m
+ .../strategies/btc5min/position-manager.service.ts |   405 [32m+[m
+ apps/backend/src/strategies/strategies.module.ts   |    24 [32m+[m[31m-[m
+ ...-window-study-2026-03-29T03-26-12-926Z.raw.json |  1229 [32m++[m
+ ...dow-study-2026-03-29T03-26-12-926Z.summary.json |    28 [32m+[m
+ ...-window-study-2026-03-29T03-35-34-622Z.raw.json |    50 [32m+[m
+ ...dow-study-2026-03-29T03-35-34-622Z.summary.json |    29 [32m+[m
+ ...-window-study-2026-03-29T03-45-00-535Z.raw.json | 11684 [32m+++++++++++++++++++[m
+ ...dow-study-2026-03-29T03-45-00-535Z.summary.json |    44 [32m+[m
+ apps/backend/tsconfig.build.json                   |     2 [32m+[m[31m-[m
+ apps/backend/tsconfig.json                         |     3 [32m+[m[31m-[m
+ apps/frontend/src/app/dashboard/page.tsx           |     6 [32m+[m[31m-[m
+ apps/frontend/src/app/dashboard/trade/page.tsx     |   131 [32m+[m
+ .../src/components/charts/BtcPriceChart.tsx        |    34 [32m+[m
+ .../components/dashboard/MarketOrderbookCard.tsx   |    58 [32m+[m
+ .../src/components/dashboard/TradeSignalCard.tsx   |    86 [32m+[m
+ .../src/components/layout/DashboardLayout.tsx      |     1 [32m+[m
+ apps/frontend/src/components/layout/Sidebar.tsx    |     2 [32m+[m
+ apps/frontend/src/components/layout/StatusBar.tsx  |    26 [32m+[m[31m-[m
+ apps/frontend/src/components/layout/TopBar.tsx     |    45 [32m+[m
+ apps/frontend/src/hooks/useSimulator.ts            |   149 [32m+[m
+ apps/frontend/src/hooks/useSocket.ts               |    48 [32m+[m
+ apps/frontend/src/store/marketOrderbookStore.ts    |    10 [32m+[m
+ apps/frontend/src/store/simulatorStore.ts          |    58 [32m+[m
+ docs/estrategias/BTC5M_CONTRATO_PRICE_BEAT.md      |   116 [32m+[m
+ docs/estrategias/BTC5M_ESTRATEGIA1_V1.md           |   103 [32m+[m
+ error-recuo.log                                    |  1438 [32m+++[m
+ scripts/reset-simulator-account.ps1                |   140 [32m+[m
+ scripts/verify-btc5min-analyzer.ts                 |     0
+ scripts/verify-lag-viable-skip.ts                  |     0
+ 58 files changed, 20941 insertions(+), 1326 deletions(-)
