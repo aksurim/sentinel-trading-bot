@@ -209,7 +209,45 @@ Sob nenhuma circunstância apague, remova ou sobrescreva seções de documentaç
 
 ---
 
-## 9. REGRA DO OPERADOR HUMANO
+## 9. REGRA DE DOCUMENTOS TEMPORÁRIOS
+
+Documentos criados para leitura e diagnóstico temporário devem seguir uma convenção de naming clara para evitar poluição do repositório.
+
+### Convenção de Naming
+- **Prefixo obrigatório:** `TEMP_` ou sufixo `_TEMP.md`
+- **Exemplos válidos:**
+  - `TEMP_DIAGNOSTICO_CONEXAO.md`
+  - `TEMP_PLANO_ACAO.md`
+  - `DIAGNOSTICO_CONEXAO_TEMP.md`
+
+### Quando Criar Documento Temporário
+- Análise de erro que pode ser resolvida em uma sessão
+- Diagnóstico que será descartado após aprovação
+- Plano tático que será consolidado em documentação permanente
+- Guia de setup de uma feature específica (após feature pronta, consolidar em README.md)
+- Relatório de troubleshooting (após fix, deletar)
+
+### Quando Deletar
+- **Regra de ouro:** Após o documento cumprir seu propósito (diagnóstico concluído, plano implementado, etc), **deletar imediatamente**
+- **Máximo 1 sessão:** Um arquivo TEMP não deve permanecer no repositório por mais de uma sessão de desenvolvimento
+- **Antes de commit final:** Sempre revisar se há arquivos `TEMP_` antes de fazer push
+
+### Preservação vs Descarte
+- Se o conteúdo é **valioso**: Consolidar em `CHANGE_LOG.md` (aprendizado) ou `README.md` (documentação permanente) → **DEPOIS deletar o TEMP**
+- Se o conteúdo é **descartável**: Deletar diretamente
+- **Nunca commit com arquivos TEMP** — sempre deletar antes de `git add .`
+
+### Checklist (antes de `git commit`)
+```
+[ ] Há arquivos TEMP_*.md ou *_TEMP.md no repositório?
+[ ] Se sim, o conteúdo foi consolidado em documentação permanente?
+[ ] Se consolidado, foram os TEMP deletados?
+[ ] Nenhum TEMP vai para GitHub?
+```
+
+---
+
+## 10. REGRA DO OPERADOR HUMANO
 
 O operador humano tem a palavra final em todas as decisões. Isso inclui:
 
@@ -222,7 +260,7 @@ O agente **propõe** — o operador **decide**.
 
 ---
 
-## 10. SÉRIE E MERCADOS INFORMATIVOS
+## 11. SÉRIE E MERCADOS INFORMATIVOS
 
 **Regra 7 do projeto original:** Mercados classificados como `series` são estritamente informativos.
 - O bot **não executa** ordens de compra ou venda em mercados `series`
