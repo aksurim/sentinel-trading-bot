@@ -747,9 +747,107 @@ Esta é a página mais importante. O operador precisa tomar decisões em <10 seg
 - [x] DRY_RUN=false → mostrar badge vermelho permanente "CAPITAL REAL" em toda a dashboard
 - [ ] **Verificar:** DevTools Network não mostra dados sensíveis em nenhuma resposta
 
+### 6.7 — Página Trade: Cockpit Operacional com Sinais em Tempo Real ⏳ 0%
+
+Página dedicada ao operador acompanhar e reagir a sinais de compra/venda em tempo real, com foco em decisão operacional.
+
+#### 6.7.1 — Layout Base e Componentes Estruturais ⏳ PRÓXIMO
+
+**Layout 3-colunas confirmado:**
+- [ ] Criar `/dashboard/trade/page.tsx` (Server Component com layout base)
+- [ ] Coluna 1 (30%): Signal Card (copiado de Dashboard)
+- [ ] Coluna 2 (25%): Orderbooks + Latência Panel
+- [ ] Coluna 3 (45%): Cockpit Operacional
+- [ ] Grid responsivo: mobile stack vertical, tablet 2-col, desktop 3-col
+- [ ] TopBar: relógio, status conexão, seletor de conta
+- [ ] **Verificar:** layout sem overflow em 1366x768 e 1920x1080 (fluido)
+
+#### 6.7.2 — Signal Card (Cópia da Dashboard) ⏳ 0%
+- [ ] Copiar `src/components/dashboard/SignalFeed.tsx` → adaptá-lo para Trade
+- [ ] Exibir últimos 20 sinais com filtros: UP/DOWN, BUY/SELL, STATUS
+- [ ] Timestamps relativos (há Xs)
+- [ ] Cores: BUY=verde, SELL=vermelho
+- [ ] Atualiza via Socket.io `signal:new` e `signal:executed`
+
+#### 6.7.3 — Orderbooks Card (Melhoria Futura Planejada) ⏳ 0%
+- [ ] Criar `src/components/trade/OrderbooksCard.tsx`
+- [ ] Mostrar: Bid, Ask, Midpoint (BTC/USDT 1m)
+- [ ] Fonte: `market:orderbook` Socket.io events
+- [ ] Design: tabela simples (BID | MID | ASK)
+- [ ] Nota: "Melhorias futuras planejadas" como caption
+- [ ] Integrar `LatencyPanel` como contexto suporte
+
+#### 6.7.4 — Cockpit Operacional (Núcleo Decisório) ⏳ 0%
+- [ ] Criar `src/components/trade/OperationalCockpit.tsx`
+- [ ] Indicador visual de decisão: UP (verde) / DOWN (vermelho)
+- [ ] Indicador tipo operação: BUY (compra) / SELL (venda)
+- [ ] Confiança percentual inline
+- [ ] Status de execução: EXECUTADO | DRY_RUN | REJEITADO
+- [ ] Histórico de últimas 10 operações com resultado
+- [ ] Win Rate: XX%
+- [ ] Trades Hoje: N
+- [ ] PnL Hoje: $XXX
+- [ ] **Verificar:** cockpit atualiza sem lag (< 500ms)
+
+#### 6.7.5 — Web Audio Synthesis (Sinais Sonoros) ⏳ 0%
+
+**Sounds confirmados (Web Audio synthesis, não mp3):**
+- [ ] Criar `src/lib/sound-generator.ts` com 4 sons:
+  - [ ] **BUY:** frequência 523 Hz (C5), duração 300ms, fade-in/out
+  - [ ] **SELL:** frequência 349 Hz (F4), duração 300ms, fade-in/out
+  - [ ] **WIN (moedas):** 3 notas: 784 Hz + 988 Hz + 1047 Hz (arpejo), duração 600ms
+  - [ ] **LOSS (buzzer):** 200 Hz + 100 Hz (dissonância), duração 400ms, vibrato
+- [ ] Hook `useTradeAudio.ts` com:
+  - [ ] `playBuySignal()`
+  - [ ] `playSellSignal()`
+  - [ ] `playWinAlert()`
+  - [ ] `playLossAlert()`
+  - [ ] `setVolume(percent)` — min 0%, default 30%, max 100%
+  - [ ] `mute()` / `unmute()` global toggle
+- [ ] Integrar em `OperationalCockpit`: emitir ao receber `signal:executed` ou `position:early_exit`
+- [ ] BUY signal ao receber signal com `direction='UP'`
+- [ ] SELL signal ao receber signal com `direction='DOWN'`
+- [ ] WIN alert ao receber `position:early_exit` com `pnl > 0`
+- [ ] LOSS alert ao receber `position:early_exit` com `pnl < 0`
+- [ ] **Verificar:** sons não bloqueiam UI (async)
+
+#### 6.7.6 — Integração de Audio em Settings ⏳ 0%
+- [ ] Adicionar em `/dashboard/settings`:
+  - [ ] Slider de volume Trade Audio (0%-100%, default 30%)
+  - [ ] Toggle "Mute Trade Sounds"
+  - [ ] Botões de teste: "Testar Buy", "Testar Sell", "Testar Win", "Testar Loss"
+- [ ] Persistir preferência em localStorage
+- [ ] **Verificar:** mudança de volume reflete imediatamente
+
+#### 6.7.7 — Performance e Fluídez ⏳ 0%
+- [ ] Testar página aberta por 30min contínuos
+- [ ] **Verificar:** memória não cresce (sem leak)
+- [ ] **Verificar:** CPU não sobe > 20% (idle)
+- [ ] **Verificar:** sinais chegam em < 2s
+- [ ] **Verificar:** sons não causam glitch visual
+- [ ] **Verificar:** grid não pisca ao atualizar dados
+
+#### 6.7.8 — Documentação e Finalização ⏳ 0%
+- [ ] Atualizar README.md: mencionar `/dashboard/trade` como novo cockpit
+- [ ] Atualizar BLUEPRINT.md seção Frontend: adicionar 6.7
+- [ ] Atualizar CHANGE_LOG.md com learning de Web Audio
+- [ ] **Validação final:** operador consegue tomar decisão em < 5s ao ver signal
+
 ---
 
-## ORDEM DE IMPLEMENTAÇÃO DA FASE 6
+## ORDEM DE IMPLEMENTAÇÃO ATUALIZADA
+
+```
+Fase 6.7 (NOVA):
+  6.7.1 → Layout base 3-colunas (UI estrutura)
+  6.7.2 → Signal Card (copy-paste + adaptar)
+  6.7.3 → Orderbooks Card (simples, futura melhoria)
+  6.7.4 → Cockpit Operacional (núcleo decisório)
+  6.7.5 → Web Audio Synthesis (4 sons)
+  6.7.6 → Audio Settings Integration
+  6.7.7 → Performance & Fluidity Check
+  6.7.8 → Documentation
+```
 
 ```
 6.1 → Layout base + navegação (fundação)
