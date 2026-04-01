@@ -21,7 +21,7 @@ export default async function DashboardPageLayout({
     redirect('/login');
   }
 
-  const backendUrl = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
+  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
 
   let accounts: AccountListItem[] = [];
   let activeAccountId: string | undefined;
@@ -47,7 +47,7 @@ export default async function DashboardPageLayout({
   return (
     <>
       <DashboardLayout
-        backendUrl={process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000'}
+        backendUrl={backendUrl}
         initialActiveAccountId={activeAccountId}
         accounts={accounts}
       >
