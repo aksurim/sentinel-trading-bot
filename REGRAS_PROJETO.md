@@ -23,12 +23,13 @@ Ao iniciar qualquer sessão ou interação, leia obrigatoriamente estes arquivos
 | Arquivo | Propósito | Onde fica |
 |---|---|---|
 | `BLUEPRINT.md` | Fonte da Verdade — specs técnicas, arquitetura, stack | raiz do projeto |
-| `CHECK_LIST.md` | Roteiro — próximo passo a executar | raiz do projeto |
+| `NOVO_CHECK_LIST.md` | Roteiro oficial — próximo passo a executar | raiz do projeto |
+| `ANTIGO_CHECK_LIST.md` | Histórico legado (somente consulta) | raiz do projeto |
 | `AGENT_CONTEXT.md` | Resumo de sessão — estado atual e regras rápidas | raiz do projeto |
 | `CHANGE_LOG.md` | Memória de erros — histórico de falhas e correções | raiz do projeto |
 | `README.md` | Visão geral do projeto | raiz do projeto |
 
-**Nunca inicie código sem ter lido esses 5 arquivos.** Se algum não existir ainda, pergunte antes de criar.
+**Nunca inicie código sem ter lido os arquivos oficiais.** Se algum não existir ainda, pergunte antes de criar.
 
 ---
 
@@ -39,7 +40,7 @@ Ao iniciar qualquer sessão ou interação, leia obrigatoriamente estes arquivos
 - **Certeza < 96%:** **PARE. PERGUNTE.** Não adivinhe. Não infira dados não explícitos no BLUEPRINT.md
 
 ### Escopo Fechado
-- **NUNCA** adicione módulos, bibliotecas, serviços ou fases não listadas no BLUEPRINT.md ou CHECK_LIST.md
+- **NUNCA** adicione módulos, bibliotecas, serviços ou fases não listadas no BLUEPRINT.md ou NOVO_CHECK_LIST.md
 - Se acreditar que algo está faltando no Blueprint, **proponha a adição e aguarde aprovação** antes de implementar
 
 ### Atualidade (Contexto 2026)
@@ -64,14 +65,14 @@ Ao encontrar um erro ou dúvida de implementação:
 Nunca gere todo o código de uma vez. Trabalhe por etapas atômicas:
 
 ```
-1. Leia o CHECK_LIST.md → identifique o próximo item pendente
+1. Leia o NOVO_CHECK_LIST.md → identifique o próximo item pendente
 2. Leia o CHANGE_LOG.md → verifique se há erro relacionado a evitar
 3. Proponha a implementação do item atual (apenas esse item)
 4. ⏸ PAUSA → Aguarde confirmação ("OK", "Gerar Testes" ou "Ajustar")
 5. Se solicitado testes → gere-os → aguarde validação
 6. ✅ PONTO DE VERIFICAÇÃO → após validação, proponha atualização dos docs
 7. Atualize CHANGE_LOG.md (se houve bug/melhoria)
-8. Atualize CHECK_LIST.md (marque o item como concluído)
+8. Atualize NOVO_CHECK_LIST.md (marque o item como concluído)
 9. Atualize README.md (se a funcionalidade é visível ao usuário)
 10. Sugira o comando de commit em PT-BR
 ```
@@ -203,9 +204,13 @@ Sob nenhuma circunstância apague, remova ou sobrescreva seções de documentaç
 **Como evitar no futuro:** [Aprendizado extraído]
 ```
 
-### CHECK_LIST.md (O Roteiro)
+### NOVO_CHECK_LIST.md (O Roteiro Oficial)
 - **Quando atualizar:** após validação final de uma tarefa E após atualização do CHANGE_LOG.md
 - Marcar `[x]` é o ato de confirmar: funcionalidade entregue, testada e documentada
+
+### ANTIGO_CHECK_LIST.md (Histórico)
+- Arquivo de referência histórica.
+- Não usar para decidir próximos passos.
 
 ---
 
@@ -273,7 +278,7 @@ O agente **propõe** — o operador **decide**.
 
 ```
 [ ] Li o BLUEPRINT.md completo?
-[ ] Li o CHECK_LIST.md e sei qual é o próximo item?
+[ ] Li o NOVO_CHECK_LIST.md e sei qual é o próximo item?
 [ ] Li o CHANGE_LOG.md e não vou repetir erros anteriores?
 [ ] Estou dentro do escopo definido?
 [ ] Tenho ≥ 96% de certeza sobre o que vou implementar?

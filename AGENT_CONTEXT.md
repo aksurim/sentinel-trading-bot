@@ -48,7 +48,8 @@ CAMINHO LOCAL:
 D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot\
 
   BLUEPRINT.md       → arquitetura completa, stack, estrutura de pastas
-  CHECK_LIST.md      → roteiro passo a passo, próximo item a implementar
+  NOVO_CHECK_LIST.md → roteiro oficial, próximo item a implementar
+  ANTIGO_CHECK_LIST.md → histórico legado (somente consulta)
   REGRAS_PROJETO.md  → como o agente deve se comportar
   AGENT_CONTEXT.md   → este arquivo
   CHANGE_LOG.md      → histórico de bugs (criar quando tiver erros)
@@ -56,8 +57,9 @@ D:\Aksurim_Software\projeto_novo_vortex\sentinel_trading_bot\
 Ordem de leitura ao iniciar sessão:
   1. REGRAS_PROJETO.md
   2. BLUEPRINT.md
-  3. CHECK_LIST.md
-  4. docs\polymarket\INDEX.md
+  3. NOVO_CHECK_LIST.md
+  4. ANTIGO_CHECK_LIST.md (somente consulta)
+  5. docs\polymarket\INDEX.md
 
 ---
 
@@ -67,7 +69,7 @@ Ordem de leitura ao iniciar sessão:
 2. Nunca usar any — TypeScript strict sempre
 3. Nunca pular RiskService — toda ordem passa pela validação de risco
 4. Nunca hardcodar URLs, contratos ou fees — usar ConfigService
-5. Seguir ordem das fases do CHECK_LIST — não pular fases
+5. Seguir ordem das fases do NOVO_CHECK_LIST — não pular fases
 6. Consultar docs\polymarket\ antes de qualquer implementação de API
 
 ---
@@ -118,7 +120,7 @@ Como encontrar os mercados: docs\polymarket\01_mercados_btc5min.md
 ## LATENCY MONITOR — MÓDULO DE APRIMORAMENTO (Fase 5.3+)
 
 O sistema mede o lag real entre Binance e Polymarket para decidir entradas.
-Especificação completa: LATENCY_MONITOR_SPEC.md na raiz do projeto.
+Detalhes operacionais devem ser registrados no `CHANGE_LOG.md` quando houver ajustes.
 
 Resumo dos módulos novos (Fase 5.3 a 5.9):
   LatencyMonitorService  → mede lag em ms, publica lag:current no Redis
@@ -146,7 +148,7 @@ Limites operacionais para esta fase:
 
 Regra de implementação para o agente:
 - Não implementar multi-mercado "de uma vez".
-- Quebrar em etapas no `CHECK_LIST.md` e concluir item por item.
+- Quebrar em etapas no `NOVO_CHECK_LIST.md` e concluir item por item.
 - Registrar decisões e evidências no `CHANGE_LOG.md` ao final de cada etapa.
 
 ---
@@ -163,46 +165,15 @@ Regra de implementação para o agente:
 
 ## FASE ATUAL
 
-Consultar CHECK_LIST.md → iniciar pelo primeiro item não marcado com [x].
+Consultar `NOVO_CHECK_LIST.md` e iniciar sempre pelo primeiro item nao marcado.
 
-Gate operacional vigente (NORTE_ARQUITETURAL):
-1. Executar primeiro `5.14` (correções críticas no Executor/DRY_RUN/auditoria).
-2. Depois executar `5.15` (visibilidade de orderbook Polymarket no frontend).
-3. Concluir `5.15.4` (visibilidade explícita de DRY_RUN na Dashboard).
-4. Só então desbloquear `5.2.15` com `DRY_RUN=false`.
-
-Alerta operacional atual (2026-03-25):
-- Em rollover do BTC 5min, orderbook pode ficar estático se a troca de token/mercado não ocorrer automaticamente.
-- Regra obrigatória: não depender de restart do backend para atualizar mercado ativo.
-- Regra de UI: card de orderbook deve aparecer apenas para estratégia/marketKey ativos na configuração.
-- Regra de integridade: snapshots de mercados antigos devem ser descartados ao trocar mercado/conta.
-- Regra temporal: cronômetro e janela do contrato no card devem seguir horário ET (`America/New_York`).
-- Regra de observabilidade: card deve mostrar métrica de pressão bid/ask top-5 (`imbalancePct`, "quebra de braço").
-- Regra de layout: TopBar deve priorizar ET e opcionalmente mostrar UTC secundário.
+Diretriz operacional vigente:
+- Prioridade imediata: Pilar 2 (Simulacao) + Pilar 1 (Layout).
+- Operacao real permanece bloqueada ate validacao completa de simulacao e visibilidade.
+- Pilar 3 (Licensing) entra antes das etapas de seguranca definidas no novo norte.
 
 Regra adicional desta etapa:
-- Em caso de dúvida de fonte de preço/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.
-
-## CORRECAO ROLLOVER — EXECUCAO MANDATORIA (2026-03-27)
-
-Documento de referencia:
-- `CORRECAO_ROLLOVER_BUG.md`
-
-Ordem obrigatoria de execucao:
-1. BLOCO 2 (instrumentacao) nos 3 arquivos backend + log no `useSocket`.
-2. Subir backend e observar 1 virada real BTC 5m.
-3. Coletar logs reais e confirmar diagnostico antes de patch.
-4. Aplicar PATCH 1 (`waitForSnapshot`) em `websocket.service.ts` e `poly-stream.service.ts`.
-5. Verificar arquivo real `marketOrderbookStore.ts` e aplicar PATCH 2 se necessario.
-6. Aplicar PATCH 3 apenas se STALE persistir apos PATCH 1/2.
-7. Validar 3 viradas consecutivas sem STALE persistente.
-8. Commit somente apos 3 viradas limpas.
-
-Regras de seguranca para esta execucao:
-- Nao pular instrumentacao.
-- Nao aplicar patch em lote sem evidencia intermediaria.
-- Nao marcar item como concluido sem log real da virada.
-- Nao desbloquear `5.2.15` antes de concluir gate de rollover.
+- Em caso de duvida de fonte de preco/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.
 
 ---
 AGENT_CONTEXT.md versão 2.0 — Sentinel Trading Bot — 2026-03-21

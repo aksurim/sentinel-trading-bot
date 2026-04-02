@@ -1,9 +1,56 @@
 # CHECK_LIST — Sentinel Trading Bot
-## Guia Passo a Passo para o Agente IA
+## Roteiro de Implementação Alinhado aos 5 Pilares
 
-> **Regra de ouro:** Cada item deve ser marcado como ✅ ANTES de avançar para o próximo.
-> Se um item falhar, corrija-o antes de continuar. Nunca pule itens.
-> Em caso de dúvida, consulte o BLUEPRINT.md.
+> **Versão 2.0 — Alinhamento Estratégico**
+>
+> Este documento foi reorganizado conforme **ROADMAP_EXECUTIVO.md** para refletir os 5 pilares da visão operacional.
+>
+> **Leitura obrigatória:**
+> 1. `ROADMAP_EXECUTIVO.md` ← Visão dos 5 pilares (LEIA PRIMEIRO)
+> 2. `BLUEPRINT.md` ← Especificação técnica completa
+> 3. `OUTRAS_CORRECOES_PENDENTES.md` ← Consolidação histórica de correções
+> 4. Este documento (`CHECK_LIST.md`) ← Sequência de implementação
+
+---
+
+## 🚀 CINCO PILARES — ORDEM EXECUTIVA
+
+| Pilar | Objetivo | Status | Horas | Bloqueante? |
+|-------|----------|--------|-------|-----------|
+| **1 — Layout** | Cockpit operacional com visibilidade real | ⏳ 60% | 4–6h | 🔴 SIM |
+| **2 — Simulação** | Cálculos de PnL corretos (bid/ask/mid) | ⏳ 50% | 3–5h | 🔴 SIM |
+| **3 — Licensing** | Keys de 30 dias + MAC + painel | ⏳ 0% | 10–15h | 🟠 Não (futuro) |
+| **4 — Polymarket Real** | Integração com capital real | ⏳ 50% | 5–8h | 🔴 SIM |
+| **5 — Novos Mercados** | Ethereum 5min, Clima, etc. | ⏳ 0% | 8–12h | 🟠 Não (depois) |
+
+**Regra:** Pilares 1 e 2 DEVEM estar 100% antes de capital real. Pilar 3 é comercial (não imediato).
+
+---
+
+## ⏰ SEMANA ATUAL — PRIORIDADES (2026-04-01 a 2026-04-05)
+
+### SEG–TER: Pilar 2 + Pilar 1 Base (7–8h)
+```
+[ ] Revisar ExecutorService → usar signal.suggestedPrice (dinamicamente)
+[ ] Corrigir cálculo de PnL: entrada/saída com cotação mid-price real
+[ ] Testar 50+ trades simulados e validar resultado
+[ ] Criar página /dashboard/trade (layout 3-colunas)
+```
+
+### QUA–JOU: Pilar 1 + Ordenbook (7–8h)
+```
+[ ] Integrar Orderbook ao vivo (bid/ask/midpoint)
+[ ] Signal Feed com cores (BUY=verde, SELL=vermelho)
+[ ] Indicadores de latência e decisão
+[ ] Sounds de operação (BUY, SELL, WIN, LOSS)
+```
+
+### SEX–SAB: Validação (5–6h)
+```
+[ ] Teste E2E: 50+ trades simulados completos
+[ ] Validação: layout responsivo, sem lags
+[ ] Commit: versão stable (Pilares 1+2)
+```
 
 ---
 
@@ -276,27 +323,29 @@
 - [x] Criar `src/strategies/btc5min/btc5min.strategy.ts`
 - [x] Estender `BaseStrategy`
 - [x] Método `findActiveBtc5minMarkets()`:
-  - [x] GET `https://gamma-api.polymarket.com/events?active=true&closed=false`
-  - [x] Filtrar eventos com tag crypto e slug contendo "bitcoin" e "5" ou "5-min"
-  - [x] Retornar lista de `{ marketId, yesTokenId, noTokenId, endsAt }`
+   - [x] GET `https://gamma-api.polymarket.com/events?active=true&closed=false`
+   - [x] Filtrar eventos com tag crypto e slug contendo "bitcoin" e "5" ou "5-min"
+   - [x] Retornar lista de `{ marketId, yesTokenId, noTokenId, endsAt }`
 - [x] Loop principal (executar a cada 15 segundos):
-  - [x] Buscar mercados ativos BTC 5min
-  - [x] Para cada mercado: chamar `analyzer.analyze(marketId)`
-  - [x] Se `confidence >= MIN_CONFIDENCE (0.65)`:
-    - [x] Verificar se já tem posição aberta neste mercado (evitar duplicata)
-    - [x] Criar `TradingSignal` e publicar no `SignalBus`
-  - [x] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
+   - [x] Buscar mercados ativos BTC 5min
+   - [x] Para cada mercado: chamar `analyzer.analyze(marketId)`
+   - [x] Se `confidence >= MIN_CONFIDENCE (0.65)`:
+     - [x] Verificar se já tem posição aberta neste mercado (evitar duplicata)
+     - [x] Criar `TradingSignal` e publicar no `SignalBus`
+   - [x] Registrar em `BotLog` o resultado da análise (mesmo os SKIPs)
 - [x] **Verificar:** em DRY_RUN mode, sinais aparecem no log mas NÃO criam ordens
-  ✅ CONFIRMADO: ExecutorService logga "[DRY_RUN] would execute..." sem chamar ClobService
-  Verificação manual: DRY_RUN=true, sinais no LogTerminal, sem Trade/Position criados no banco
+   ✅ CONFIRMADO: ExecutorService logga "[DRY_RUN] would execute..." sem chamar ClobService
+   Verificação manual: DRY_RUN=true, sinais no LogTerminal, sem Trade/Position criados no banco
 - [ ] **Verificar:** sem DRY_RUN, um sinal com confiança 0.8 gera uma ordem real
-  ✅ PRONTO PARA VALIDAÇÃO: Todas as dependências implementadas (5.12 + 5.13)
-  - ✅ 5.12 ExecutorService completo
-  - ✅ 5.13 DRY_RUN Mode completo
-  - ✅ 5.6 ExitManagerService + RiskService integrado
-  - ✅ 5.11 RiskService com 7 validações
+   ✅ PRONTO PARA VALIDAÇÃO: Todas as dependências implementadas (5.12 + 5.13)
+   - ✅ 5.12 ExecutorService completo
+   - ✅ 5.13 DRY_RUN Mode completo
+   - ✅ 5.6 ExitManagerService + RiskService integrado
+   - ✅ 5.11 RiskService com 7 validações
 
-  📋 Roteiro: ROTEIRO_VALIDACAO_5.2.15.md na raiz do projeto
+   📋 Roteiro: ROTEIRO_VALIDACAO_5.2.15.md na raiz do projeto
+
+   ⚠️ BLOQUEANTE POR 5.15.4 — Consulte OUTRAS_CORRECOES_PENDENTES.md para sequência
 
   ⏸️ DECISÃO OPERACIONAL (2026-03-24):
      Aguardar FASE 6 (Dashboard) estar pronta ANTES de executar validação real.

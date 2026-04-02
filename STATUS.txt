@@ -1,0 +1,48 @@
+# ⚡ SENTINEL — STATUS ALINHAMENTO
+
+**Data:** 2026-04-01 | **Status:** ✅ COMPLETO | **Próximo:** Aprovação Operador
+
+---
+
+## 🎯 5 PILARES
+
+```
+1️⃣ LAYOUT ............ Cockpit (4–6h, 🔴 bloqueante)
+2️⃣ SIMULAÇÃO ........ PnL correto (3–5h, 🔴 bloqueante)
+3️⃣ LICENSING ........ Keys+MAC (10–15h, 🟠 futuro)
+4️⃣ POLYMARKET ....... Capital real (5–8h, 🔴 bloqueante)
+5️⃣ NOVOS MERCADOS ... Diversificação (8–12h, 🟠 depois)
+```
+
+---
+
+## 📅 SEMANA 1
+
+```
+SEG–TER: Pilar 2 (Simulação) + Pilar 1 Base (7–8h)
+QUA–JOU: Pilar 1 (Layout Completo) (7–8h)
+SEX–SAB: Validação + Commit (5–6h)
+```
+
+---
+
+## 📚 REFERÊNCIA RÁPIDA
+
+👉 **`NOVO_CHECK_LIST.md`** (roteiro oficial)
+
+---
+
+## ✅ CHECKLIST
+
+- [x] 5 Pilares definidos
+- [x] Prioridades quantificadas
+- [x] Documentação reorganizada
+- [x] 9 arquivos criados
+- [x] Bloqueantes identificados
+- [ ] **Operador aprova?** ← Você está aqui
+
+---
+
+**Próximo:** Executar o primeiro item pendente em `NOVO_CHECK_LIST.md`
+
+

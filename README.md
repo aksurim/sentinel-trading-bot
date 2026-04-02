@@ -30,7 +30,7 @@ Antes de liberar `5.2.15` (ordem real), o operador deve validar:
 - Estado `DRY_RUN` visível de forma persistente na Dashboard (modo simulação vs capital real).
 - Evidência operacional registrada (log/print) confirmando o modo atual.
 
-Enquanto esse gate não estiver concluído no `CHECK_LIST.md`, **não iniciar operação com capital real**.
+Enquanto esse gate não estiver concluído no `NOVO_CHECK_LIST.md`, **não iniciar operação com capital real**.
 
 ---
 
@@ -122,13 +122,13 @@ Dashboard: http://localhost:3000/dashboard (após login)
 ```
 1. Vá para: http://localhost:3000/dashboard/accounts
 2. Clique em "Adicionar conta"
-3. Preencha com dados do .env:
+3. Preencha com dados do `.env`:
    - Nome: Conta Principal
-   - Wallet: 0x09b1d1A57977f5CF6A90EAe61E7F89B1fAc67b60
-   - Private Key: 0x5f16aca2fd39746e5869374b48c590a65ae852d84bc81731990981d1ba6b3576
-   - API Key: 019ccf33-31ed-767b-bd21-50ee6aef80a5
-   - Secret: HgWTg-4dT6Zt2Vnvt3kwb6C9BHCQVMIk8z6VwA3_-xY=
-   - Passphrase: d2cb4a4d34ede478bde0b74244462780785038d0d50b5c3d0145a7674a8dd092
+   - Wallet: `0x...`
+   - Private Key: `<oculto>`
+   - API Key: `<oculto>`
+   - Secret: `<oculto>`
+   - Passphrase: `<oculto>`
 4. Clique "Salvar"
 5. Volte para /dashboard → dados em TEMPO REAL!
 ```
@@ -195,12 +195,10 @@ sentinel-trading-bot/
 │
 ├── REGRAS_PROJETO.md             # Regras obrigatórias do agente
 ├── BLUEPRINT.md                  # Arquitetura técnica completa
-├── CHECK_LIST.md                 # Roteiro fase por fase
+├── NOVO_CHECK_LIST.md            # Roteiro oficial fase por fase
+├── ANTIGO_CHECK_LIST.md          # Histórico legado (consulta)
 ├── AGENT_CONTEXT.md              # Contexto de sessão
-├── LATENCY_MONITOR_SPEC.md       # Especificação de latência
-├── CORRECOES_SESSAO_FASE56.md    # Diagnóstico Fase 5.6-6 (LEIA!)
 ├── CHANGE_LOG.md                 # Histórico de mudanças
-├── ENV_VARS_GUIDE.md             # Guia de variáveis de ambiente
 ├── docker-compose.yml            # Orquestração de serviços
 └── pnpm-workspace.yaml           # Configuração do monorepo
 ```
@@ -245,9 +243,10 @@ sentinel-trading-bot/
 ### Ordem de Leitura (Obrigatória)
 1. **[REGRAS_PROJETO.md](REGRAS_PROJETO.md)** — Regras de segurança e desenvolvimento
 2. **[BLUEPRINT.md](BLUEPRINT.md)** — Arquitetura técnica completa
-3. **[CHECK_LIST.md](CHECK_LIST.md)** — Roteiro por fase (Fase 1-7)
-4. **[AGENT_CONTEXT.md](AGENT_CONTEXT.md)** — Contexto rápido de sessão
-5. **[docs/polymarket/INDEX.md](docs/polymarket/INDEX.md)** — Mapa da API Polymarket
+3. **[NOVO_CHECK_LIST.md](NOVO_CHECK_LIST.md)** — Roteiro oficial por fase
+4. **[ANTIGO_CHECK_LIST.md](ANTIGO_CHECK_LIST.md)** — Histórico (somente consulta)
+5. **[AGENT_CONTEXT.md](AGENT_CONTEXT.md)** — Contexto rápido de sessão
+6. **[docs/polymarket/INDEX.md](docs/polymarket/INDEX.md)** — Mapa da API Polymarket
 
 ### Documentação Polymarket (Fonte de Verdade)
 Guias principais (leia nesta ordem):
@@ -261,16 +260,8 @@ Guias principais (leia nesta ordem):
 - [08 — Erros e Rate Limits](docs/polymarket/08_erros_rate_limits.md) — Troubleshooting
 - [09 — Streams Binance](docs/polymarket/09_binance_streams.md) — Dados BTC tempo real
 
-### Documentação de Correção (Fase 6)
-- **[CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md)** — ⚠️ **LEIA PRIMEIRO!**
-  - Diagnóstico completo do erro no Dashboard
-  - Plano de correção em 3 prioridades
-  - Dúvidas estruturadas para revisor externo
-  - Root causes e fluxo de dados
-
 ### Documentação Operacional
-- [ENV_VARS_GUIDE.md](ENV_VARS_GUIDE.md) — Guia de variáveis de ambiente
-- [LATENCY_MONITOR_SPEC.md](LATENCY_MONITOR_SPEC.md) — Especificação de latência
+- [.env.example](.env.example) — Variáveis necessárias (sem segredos)
 - [CHANGE_LOG.md](CHANGE_LOG.md) — Histórico de mudanças e aprendizados
 
 ---
@@ -398,8 +389,8 @@ cp .env.example .env
 # Ordem:
 1. REGRAS_PROJETO.md
 2. BLUEPRINT.md
-3. CHECK_LIST.md
-4. CORRECOES_SESSAO_FASE56.md (se acima de Fase 5)
+3. NOVO_CHECK_LIST.md
+4. ANTIGO_CHECK_LIST.md (somente consulta)
 ```
 
 ### 3️⃣ Iniciar Infraestrutura
@@ -416,8 +407,8 @@ pnpm --filter backend dev
 pnpm --filter frontend dev
 ```
 
-### 5️⃣ Próximo Item do CHECK_LIST
-- Abrir [CHECK_LIST.md](CHECK_LIST.md)
+### 5️⃣ Próximo Item do Checklist Oficial
+- Abrir [NOVO_CHECK_LIST.md](NOVO_CHECK_LIST.md)
 - Localizar primeiro `[ ]` não marcado
 - Implementar item por item, validando antes de avançar
 
@@ -471,7 +462,7 @@ pnpm dev:all:safe -- -CheckOnly
 TypeError: useState only works in Client Components
 ```
 **Solução:** Adicionar `"use client"` no topo de `DashboardLayout.tsx`
-**Detalhes:** Consulte [CORRECOES_SESSAO_FASE56.md](CORRECOES_SESSAO_FASE56.md)
+**Detalhes:** Consulte o histórico no [CHANGE_LOG.md](CHANGE_LOG.md)
 
 ### Erro Comum: PolymarketModule imports index [3] undefined
 ```
