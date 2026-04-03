@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDashboardContextStore } from '@/store/dashboardContextStore';
 import { MarketOrderbookCard } from '@/components/dashboard/MarketOrderbookCard';
 import { TradeSignalCard } from '@/components/dashboard/TradeSignalCard';
@@ -9,6 +9,8 @@ import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
 import { useLatencyStore } from '@/store/latencyStore';
 import { useSession } from 'next-auth/react';
 import { READINESS_REQUIRED_AMOUNT } from '@/lib/constants/trading';
+import { useTradeAudioStore } from '@/store/tradeAudioStore';
+import { playTradeAudio } from '@/lib/trade-audio';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
 
@@ -49,6 +51,11 @@ export default function TradePage() {
   const [isReadinessLoading, setIsReadinessLoading] = useState<boolean>(false);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const tradeAudioVolumePercent = useTradeAudioStore((state) => state.volumePercent);
+  const tradeAudioMuted = useTradeAudioStore((state) => state.muted);
+  const hydrateTradeAudio = useTradeAudioStore((state) => state.hydrate);
+  const lastPlayedTradeIdRef = useRef<string | null>(null);
+  const audioPrimedRef = useRef<boolean>(false);
 
   const formatUsd = (value: number): string => {
     return `${value >= 0 ? '+' : ''}$${value.toFixed(2)}`;
@@ -137,6 +144,48 @@ export default function TradePage() {
     const markedPositionUsdc = Math.max(0, openPosition.stakeUsdc + unrealizedPnlUsdc);
     return simulator.summary.balanceUsdc + markedPositionUsdc;
   }, [entriesByTokenId, simulator.summary]);
+
+  useEffect(() => {
+    hydrateTradeAudio();
+  }, [hydrateTradeAudio]);
+
+  useEffect(() => {
+    if (!latestTrade) {
+      return;
+    }
+
+    if (!audioPrimedRef.current) {
+      audioPrimedRef.current = true;
+      lastPlayedTradeIdRef.current = latestTrade.id;
+      return;
+    }
+
+    if (lastPlayedTradeIdRef.current === latestTrade.id) {
+      return;
+    }
+
+    lastPlayedTradeIdRef.current = latestTrade.id;
+    const audioOptions = {
+      muted: tradeAudioMuted,
+      volumePercent: tradeAudioVolumePercent,
+    };
+
+    const playByTrade = async (): Promise<void> => {
+      if (latestTrade.side === 'BUY') {
+        await playTradeAudio('BUY', audioOptions);
+        return;
+      }
+
+      await playTradeAudio('SELL', audioOptions);
+
+      if (typeof latestTrade.netPnlUsdc === 'number') {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        await playTradeAudio(latestTrade.netPnlUsdc >= 0 ? 'WIN' : 'LOSS', audioOptions);
+      }
+    };
+
+    void playByTrade();
+  }, [latestTrade, tradeAudioMuted, tradeAudioVolumePercent]);
 
   useEffect(() => {
     const timer = setInterval(() => {

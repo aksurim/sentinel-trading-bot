@@ -581,6 +581,43 @@ Contrato de métricas para cockpit/StatusBar:
 - `displayedTrades` = quantidade de linhas retornadas para tabela/paginação.
 - O frontend deve exibir os dois quando houver limitação de listagem.
 
+### Contrato Matemático da Simulação (V2 — evolução controlada)
+
+Status atual do V2 no Sentinel:
+- Implementado no simulador com ativação por configuração (feature flag).
+- Mantido desabilitado por padrão para preservar comparabilidade e auditoria do V1.
+
+Escopo V2:
+- Base de cálculo continua por `MID` (entrada/saída).
+- Permite aplicar `fee` e `slippage` de forma parametrizada.
+- Não substitui o V1 como contrato canônico de validação histórica.
+
+Parâmetros canônicos do V2:
+- `simulationEnableFees` / `simulationFeeRatePct`
+- `simulationEnableSlippage` / `simulationSlippagePct`
+- Fonte de configuração: ambiente (`SIMULATOR_*`) + override por conta (`AccountStrategy.extraConfig.simulator`).
+
+Fórmulas operacionais do V2 (stake em USDC):
+```
+entryPriceExec = entryMid * (1 + slippagePct)   // BUY, se slippage habilitado
+exitPriceExec  = exitMid  * (1 - slippagePct)   // SELL, se slippage habilitado
+
+shares = stake / entryPriceExec
+grossPnl = stake * (exitPriceExec - entryPriceExec)
+exitValue = stake + grossPnl
+
+entryFee = stake * feeRatePct
+exitFee  = exitValue * feeRatePct
+fees = entryFee + exitFee
+
+netPnl = grossPnl - fees
+retornoLiquido = exitValue - fees
+```
+
+Regra de governança:
+- Para validações oficiais de fase (B.2/B.3), o V1 segue como baseline de auditoria manual.
+- O V2 é habilitado apenas quando o operador solicitar cenário com custos realistas.
+
 ### Por que Funciona
 
 O mercado de BTC 5min tem fee máxima de 1.56% (na probabilidade 50/50). Como o bot entra apenas quando a confiança é ≥ 65%, o expected value por trade é:

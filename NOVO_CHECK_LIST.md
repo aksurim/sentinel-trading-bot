@@ -8,8 +8,8 @@
 ## Norte Atual (5 Pilares)
 1. Layout e visibilidade operacional do simulador.
 2. Simulacao com PnL correto e auditavel.
-3. Licensing (key 30 dias + trava por MAC + painel).
-4. Operacao real Polymarket (somente apos gates).
+3. Operacao real Polymarket (somente apos gates).
+4. Licensing (key 30 dias + trava por MAC + painel).
 5. Novos mercados (somente apos BTC 5min estavel).
 
 ---
@@ -76,27 +76,34 @@
 - [x] Registrar resultado consolidado em `CHANGE_LOG.md`.
 
 ### B.3 Evolucao planejada (V2)
-- [ ] Definir contrato V2 com fee dinamico + slippage.
-- [ ] Implementar V2 apenas depois da V1 estar estavel.
+- [x] Definir contrato V2 com fee dinamico + slippage.
+- [x] Implementar V2 apenas depois da V1 estar estavel.
 
 ---
 
 ## FASE C — PILAR 1 (LAYOUT)
 
 ### C.1 Pagina de trade operacional
-- [ ] Criar `/dashboard/trade` com layout 3 colunas.
-- [ ] Coluna 1: feed de sinais operacional.
-- [ ] Coluna 2: orderbook + latencia.
-- [ ] Coluna 3: cockpit (status, pnl, winrate, ultimas operacoes).
+- [x] Criar `/dashboard/trade` com layout 3 colunas.
+- [x] Coluna 1: feed de sinais operacional.
+- [x] Coluna 2: orderbook + latencia.
+- [x] Coluna 3: cockpit (status, pnl, winrate, ultimas operacoes).
 
 ### C.2 Indicadores de decisao
-- [ ] Estado visual claro para `DRY_RUN` vs `REAL`.
-- [ ] Destacar ultimo sinal e resultado sem ambiguidade.
-- [ ] Garantir atualizacao em tempo real sem travamento visual.
+- [x] Estado visual claro para `DRY_RUN` vs `REAL`.
+- [x] Destacar ultimo sinal e resultado sem ambiguidade.
+- [x] Garantir atualizacao em tempo real sem travamento visual.
 
 ### C.3 Audio operacional (depois da base)
-- [ ] Implementar sons BUY/SELL/WIN/LOSS com Web Audio.
-- [ ] Controle de volume e mute em settings.
+- [x] Implementar sons BUY/SELL/WIN/LOSS com Web Audio.
+- [x] Controle de volume e mute em settings.
+
+---
+
+## FASE R — PILAR 4 (OPERACAO REAL)
+- [ ] Bloqueada ate concluir FASE B + FASE C + validacoes.
+- [ ] Antes de codar, revisar `docs/polymarket/INDEX.md` e guias oficiais.
+- [ ] So liberar com checklist de risco aprovado pelo operador.
 
 ---
 
@@ -112,12 +119,6 @@
 - [ ] Exibir status online do sistema.
 - [ ] Exibir PnL por conta para monitoramento operacional.
 
----
-
-## FASE E — PILAR 4 (OPERACAO REAL)
-- [ ] Bloqueada ate concluir FASE B + FASE C + validacoes.
-- [ ] Antes de codar, revisar `docs/polymarket/INDEX.md` e guias oficiais.
-- [ ] So liberar com checklist de risco aprovado pelo operador.
 
 ## FASE F — PILAR 5 (NOVOS MERCADOS)
 - [ ] Iniciar apenas apos BTC 5min estavel em simulacao e layout.

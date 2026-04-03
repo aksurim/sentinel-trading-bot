@@ -3,6 +3,69 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — FASE C.3 concluida: audio operacional (BUY/SELL/WIN/LOSS)
+
+**Tipo:** Melhoria UX Operacional (Frontend)
+
+**Causa raiz:**
+- A tela `Trade` ainda nao tinha alerta sonoro dedicado por tipo de evento operacional.
+- O operador nao tinha controle centralizado de volume/mute no `Settings` para os alertas de trade.
+
+**Solucao aplicada:**
+- Implementado motor de audio com Web Audio API para eventos canônicos:
+  - `BUY`, `SELL`, `WIN`, `LOSS`.
+- Integrado disparo de som na tela `Trade` ao chegar novo registro de simulacao:
+  - `BUY` toca evento de compra,
+  - `SELL` toca evento de venda,
+  - fechamento com PnL toca `WIN` ou `LOSS` em sequencia.
+- Adicionado painel de audio no `Settings` com:
+  - controle de volume (`0-100%`),
+  - toggle de mute,
+  - botoes de teste para os 4 eventos.
+- Preferencias persistidas localmente para manter comportamento entre sessoes.
+
+**Arquivos alterados:**
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+- `apps/frontend/src/components/dashboard/GlobalSettings.tsx`
+- `apps/frontend/src/lib/trade-audio.ts`
+- `apps/frontend/src/store/tradeAudioStore.ts`
+
+**Validacao tecnica executada:**
+- `pnpm --filter frontend build` ✅
+
+**Como evitar no futuro:**
+- Toda evolucao de alerta operacional deve nascer com controle de UX (volume/mute/teste) na mesma entrega.
+- Eventos sonoros devem manter mapeamento explicito por semantica operacional para evitar ambiguidade no cockpit.
+
+## [2026-04-03] — Fechamento B.3: contrato V2 formalizado (fee/slippage configuraveis)
+
+**Tipo:** Governanca Tecnica (Simulacao)
+
+**Causa raiz:**
+- O simulador ja tinha fee/slippage por configuracao, mas a etapa B.3 ainda estava pendente por falta de formalizacao explicita do contrato V2 no blueprint/checklist.
+
+**Solucao aplicada:**
+- Formalizado no `BLUEPRINT.md` o contrato V2 de simulacao com:
+  - base MID preservada,
+  - slippage por lado (BUY/SELL),
+  - fee dinamico parametrizado,
+  - regra de governanca mantendo V1 como baseline canonica de auditoria.
+- `NOVO_CHECK_LIST.md` atualizado para marcar B.3 como concluida.
+
+**Evidencias tecnicas (ja existentes no codigo):**
+- Configuracoes por ambiente em `apps/backend/src/config/configuration.ts`:
+  - `SIMULATOR_ENABLE_FEES`, `SIMULATOR_FEE_RATE_PCT`,
+  - `SIMULATOR_ENABLE_SLIPPAGE`, `SIMULATOR_SLIPPAGE_PCT`.
+- Aplicacao no runtime em `apps/backend/src/simulator/simulator.service.ts`:
+  - `applySlippage(...)` na entrada/saida,
+  - `computePnlFromContract(...)` com fee opcional,
+  - override por conta em `extraConfig.simulator`.
+
+**Arquivos alterados:**
+- `BLUEPRINT.md`
+- `NOVO_CHECK_LIST.md`
+- `CHANGE_LOG.md`
+
 ## [2026-04-03] — B.2 concluida: lote 50+ trades simulados + auditoria de 10 trades
 
 **Tipo:** Validacao de Simulacao (Pilar 2)

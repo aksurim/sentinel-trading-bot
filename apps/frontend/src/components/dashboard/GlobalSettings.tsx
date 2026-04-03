@@ -19,9 +19,11 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useDashboardContextStore } from '@/store/dashboardContextStore';
+import { useTradeAudioStore } from '@/store/tradeAudioStore';
+import { playTradeAudio, TradeAudioEvent } from '@/lib/trade-audio';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
 
@@ -118,6 +120,12 @@ export const GlobalSettings: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdateMs, setLastUpdateMs] = useState<number>(Date.now());
   const [simulatorConfig, setSimulatorConfig] = useState<SimulatorConfigForm>(DEFAULT_SIMULATOR_CONFIG);
+  const tradeAudioVolumePercent = useTradeAudioStore((state) => state.volumePercent);
+  const tradeAudioMuted = useTradeAudioStore((state) => state.muted);
+  const hydrateTradeAudio = useTradeAudioStore((state) => state.hydrate);
+  const setTradeAudioVolumePercent = useTradeAudioStore((state) => state.setVolumePercent);
+  const setTradeAudioMuted = useTradeAudioStore((state) => state.setMuted);
+  const [audioTestPlaying, setAudioTestPlaying] = useState<TradeAudioEvent | null>(null);
 
   const fetchWithAuth = async (url: string, init?: RequestInit): Promise<Response> => {
     if (!backendToken) {
@@ -238,6 +246,10 @@ export const GlobalSettings: React.FC = () => {
   };
 
   useEffect(() => {
+    hydrateTradeAudio();
+  }, [hydrateTradeAudio]);
+
+  useEffect(() => {
     void loadPanelData();
     const timer = setInterval(() => {
       void loadPanelData();
@@ -347,6 +359,26 @@ export const GlobalSettings: React.FC = () => {
       setError('Falha de comunicacao ao salvar configuracao do simulador.');
     } finally {
       setIsSavingSimulatorConfig(false);
+    }
+  };
+
+  const handleTestAudio = async (event: TradeAudioEvent): Promise<void> => {
+    if (audioTestPlaying) {
+      return;
+    }
+
+    setAudioTestPlaying(event);
+    try {
+      await playTradeAudio(event, {
+        muted: tradeAudioMuted,
+        volumePercent: tradeAudioVolumePercent,
+      });
+    } catch {
+      setError('Falha ao tocar audio de teste. Verifique permissao de audio no navegador.');
+    } finally {
+      setTimeout(() => {
+        setAudioTestPlaying(null);
+      }, 150);
     }
   };
 
@@ -504,6 +536,79 @@ export const GlobalSettings: React.FC = () => {
             className="rounded border border-emerald-500/60 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSavingSimulatorConfig ? 'SALVANDO...' : 'SALVAR PARÂMETROS'}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-slate-800 border border-slate-700 rounded-lg p-6 space-y-4">
+        <h2 className="text-xl font-bold text-slate-100">Audio Operacional (Trade)</h2>
+        <p className="text-xs text-slate-400">Controle de volume e mute para alertas BUY/SELL/WIN/LOSS da tela Trade.</p>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <label className="space-y-2">
+            <span className="text-sm text-slate-300">Volume ({tradeAudioVolumePercent}%)</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={tradeAudioVolumePercent}
+              onChange={(e) => setTradeAudioVolumePercent(Number(e.target.value))}
+              className="w-full"
+            />
+          </label>
+
+          <label className="flex items-center gap-3 rounded border border-slate-700 bg-slate-900/40 px-3 py-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={tradeAudioMuted}
+              onChange={(e) => setTradeAudioMuted(e.target.checked)}
+            />
+            {tradeAudioMuted ? <VolumeX size={16} className="text-amber-300" /> : <Volume2 size={16} className="text-emerald-300" />}
+            Mute de audio operacional
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void handleTestAudio('BUY');
+            }}
+            disabled={audioTestPlaying !== null}
+            className="rounded border border-emerald-500/60 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+          >
+            Testar BUY
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleTestAudio('SELL');
+            }}
+            disabled={audioTestPlaying !== null}
+            className="rounded border border-cyan-500/60 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+          >
+            Testar SELL
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleTestAudio('WIN');
+            }}
+            disabled={audioTestPlaying !== null}
+            className="rounded border border-lime-500/60 bg-lime-500/10 px-3 py-2 text-xs font-bold text-lime-300 hover:bg-lime-500/20 disabled:opacity-50"
+          >
+            Testar WIN
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleTestAudio('LOSS');
+            }}
+            disabled={audioTestPlaying !== null}
+            className="rounded border border-rose-500/60 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+          >
+            Testar LOSS
           </button>
         </div>
       </div>
