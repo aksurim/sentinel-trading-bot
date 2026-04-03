@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ClobService } from '../../polymarket/clob.service';
 import { PolyStreamService } from '../../polymarket/poly-stream.service';
-import { PolymarketWsService } from '../../polymarket/websocket.service';
+import { PolymarketWsService, PolymarketWsStatus } from '../../polymarket/websocket.service';
 import { RedisService } from '../../redis/redis.service';
 
 interface GammaEventLike {
@@ -77,6 +77,7 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
   private sessionMinLagMs = Number.POSITIVE_INFINITY;
   private sessionMaxLagMs = 0;
+  private lastMidpointFallbackAtMs = 0;
 
   constructor(
     private readonly configService: ConfigService,
@@ -181,9 +182,11 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
       return;
     }
 
-    let midpoint = await this.tryGetMidpoint(market.yesTokenId, market.marketSlug);
-    if (!Number.isFinite(midpoint)) {
-      midpoint = this.tryGetMidpointFromActiveWsSubscription(market.marketSlug);
+    const wsStatus = this.polymarketWsService.getStatus();
+    let midpoint = this.tryGetMidpointFromActiveWsSubscription(market.marketSlug);
+
+    if (!Number.isFinite(midpoint) && this.shouldUseMidpointFallback(wsStatus)) {
+      midpoint = await this.tryGetMidpointWithCooldown(market.yesTokenId, market.marketSlug);
     }
 
     if (!Number.isFinite(midpoint)) {
@@ -540,6 +543,13 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
     return Math.max(this.getMinViableMs(), this.getExecutionTimeMs() + 500);
   }
 
+  private getDegradedMidpointFallbackCooldownMs(): number {
+    return Math.max(
+      5_000,
+      Math.round(this.getPositiveNumberConfig('polymarket.degradedMidpointFallbackCooldownMs', 15_000)),
+    );
+  }
+
   private getPositiveNumberConfig(key: string, fallback: number): number {
     const value = this.configService.get<number>(key);
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
@@ -577,6 +587,26 @@ export class LatencyMonitorService implements OnApplicationBootstrap, OnApplicat
 
       throw error;
     }
+  }
+
+  private async tryGetMidpointWithCooldown(tokenId: string, marketSlug: string): Promise<number> {
+    const nowMs = Date.now();
+    const cooldownMs = this.getDegradedMidpointFallbackCooldownMs();
+    const elapsedMs = nowMs - this.lastMidpointFallbackAtMs;
+
+    if (elapsedMs < cooldownMs) {
+      return Number.NaN;
+    }
+
+    this.lastMidpointFallbackAtMs = nowMs;
+    this.logger.warn(
+      `[R2] WS ${this.polymarketWsService.getStatus().health}; fallback midpoint ativado (cooldown=${cooldownMs}ms).`,
+    );
+    return this.tryGetMidpoint(tokenId, marketSlug);
+  }
+
+  private shouldUseMidpointFallback(wsStatus: PolymarketWsStatus): boolean {
+    return wsStatus.health === 'STALE' || wsStatus.health === 'DEGRADED';
   }
 
   private isRecoverableMidpointError(message: string): boolean {

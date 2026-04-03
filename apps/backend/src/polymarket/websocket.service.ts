@@ -22,6 +22,14 @@ export interface PolymarketWsStatus {
   connected: boolean;
   wsUrl: string;
   subscribedAssetIds: string[];
+  health: 'LIVE' | 'STALE' | 'DEGRADED';
+  staleAfterMs: number;
+  lastMessageAt: number | null;
+  lastMarketEventAt: number | null;
+  lastPongAt: number | null;
+  lastConnectAt: number | null;
+  lastSubscriptionAt: number | null;
+  subscriptionVersion: number;
 }
 
 interface WsBookLevel {
@@ -142,7 +150,9 @@ export class PolymarketWsService {
   private static readonly PONG_TIMEOUT_MS = 10_000;
   private static readonly RECONNECT_MAX_DELAY_MS = 30_000;
   private static readonly MAX_ASSETS_PER_CONNECTION = 10;
+  private static readonly DEFAULT_STALE_AFTER_MS = 12_000;
   private readonly wsUrl: string;
+  private readonly wsStaleAfterMs: number;
   private socket: WebSocket | null = null;
   private pingInterval: NodeJS.Timeout | null = null;
   private pongTimeout: NodeJS.Timeout | null = null;
@@ -152,17 +162,25 @@ export class PolymarketWsService {
   private connected = false;
   private waitingForPong = false;
   private lastPongAt: number | null = null;
+  private lastMessageAt: number | null = null;
+  private lastMarketEventAt: number | null = null;
+  private lastConnectAt: number | null = null;
+  private lastSubscriptionAt: number | null = null;
+  private subscriptionVersion = 0;
   private subscribedAssetIds: string[] = [];
   private readonly orderBookByAssetId = new Map<string, LocalOrderBookSnapshot>();
   private readonly priceChangeByAssetId = new Map<string, LocalPriceChangeSnapshot>();
   private readonly lastTradeByAssetId = new Map<string, LocalLastTradeSnapshot>();
   private readonly bestBidAskByAssetId = new Map<string, LocalBestBidAskSnapshot>();
   private readonly marketResolvedListeners = new Set<(event: MarketResolvedEvent) => void>();
+  private readonly marketResolvedById = new Map<string, MarketResolvedEvent>();
   private lastMarketResolvedEvent: MarketResolvedEvent | null = null;
 
   constructor(private readonly configService: ConfigService) {
     const configuredWsUrl = this.configService.get<string>('polymarket.wsUrl');
     this.wsUrl = this.normalizeWsUrl(configuredWsUrl);
+    const configuredStaleAfter = this.configService.get<number>('polymarket.wsStaleAfterMs');
+    this.wsStaleAfterMs = this.normalizeStaleAfterMs(configuredStaleAfter);
   }
 
   private normalizeWsUrl(rawUrl: string | undefined): string {
@@ -204,6 +222,10 @@ export class PolymarketWsService {
     this.connected = false;
     this.waitingForPong = false;
     this.lastPongAt = null;
+    this.lastMessageAt = null;
+    this.lastMarketEventAt = null;
+    this.lastConnectAt = null;
+    this.lastSubscriptionAt = null;
     this.subscribedAssetIds = [];
     this.clearKeepaliveTimers();
     this.clearReconnectTimer();
@@ -221,6 +243,7 @@ export class PolymarketWsService {
     const nextAssetIds = this.sanitizeAssetIds(assetIds);
     this.pruneStaleSnapshots(nextAssetIds);
     this.subscribedAssetIds = nextAssetIds;
+    this.subscriptionVersion += 1;
 
     if (this.connected) {
       this.sendSubscriptionMessage();
@@ -233,6 +256,7 @@ export class PolymarketWsService {
     const nextAssetIds = this.sanitizeAssetIds(assetIds);
     this.pruneStaleSnapshots(nextAssetIds);
     this.subscribedAssetIds = nextAssetIds;
+    this.subscriptionVersion += 1;
     this.isRunning = true;
 
     if (this.socket) {
@@ -271,6 +295,14 @@ export class PolymarketWsService {
       connected: this.connected,
       wsUrl: this.wsUrl,
       subscribedAssetIds: [...this.subscribedAssetIds],
+      health: this.resolveHealthStatus(),
+      staleAfterMs: this.wsStaleAfterMs,
+      lastMessageAt: this.lastMessageAt,
+      lastMarketEventAt: this.lastMarketEventAt,
+      lastPongAt: this.lastPongAt,
+      lastConnectAt: this.lastConnectAt,
+      lastSubscriptionAt: this.lastSubscriptionAt,
+      subscriptionVersion: this.subscriptionVersion,
     };
   }
 
@@ -325,6 +357,18 @@ export class PolymarketWsService {
     return this.lastMarketResolvedEvent;
   }
 
+  getMarketResolvedEvent(marketId: string): MarketResolvedEvent | null {
+    if (!marketId.trim()) {
+      return null;
+    }
+
+    return this.marketResolvedById.get(marketId) ?? null;
+  }
+
+  isMarketResolved(marketId: string): boolean {
+    return this.getMarketResolvedEvent(marketId) !== null;
+  }
+
   onMarketResolved(listener: (event: MarketResolvedEvent) => void): () => void {
     this.marketResolvedListeners.add(listener);
 
@@ -340,6 +384,7 @@ export class PolymarketWsService {
     socket.on('open', () => {
       this.connected = true;
       this.reconnectAttempts = 0;
+      this.lastConnectAt = Date.now();
       this.clearReconnectTimer();
       this.logger.log(`Conexao WS estabelecida com ${this.wsUrl}`);
       this.sendSubscriptionMessage();
@@ -363,6 +408,7 @@ export class PolymarketWsService {
 
     socket.on('message', (data: WebSocket.RawData) => {
       const message = this.toMessageText(data);
+      this.markIncomingMessageActivity();
 
       if (message === 'PONG') {
         this.handlePong();
@@ -391,11 +437,15 @@ export class PolymarketWsService {
     }
 
     this.socket.send(JSON.stringify(payload));
+    this.lastSubscriptionAt = Date.now();
     this.logger.log(`Subscricao enviada para ${payload.assets_ids.length} asset(s).`);
   }
 
   private sanitizeAssetIds(assetIds: readonly string[]): string[] {
-    const normalized = [...new Set(assetIds)].filter((assetId) => assetId.trim().length > 0);
+    const normalized = [...new Set(assetIds)]
+      .map((assetId) => assetId.trim())
+      .filter((assetId) => assetId.length > 0)
+      .sort((left, right) => left.localeCompare(right));
 
     if (normalized.length > PolymarketWsService.MAX_ASSETS_PER_CONNECTION) {
       throw new Error(
@@ -453,6 +503,9 @@ export class PolymarketWsService {
       this.pongTimeout = setTimeout(() => {
         if (this.waitingForPong) {
           this.logger.warn('Timeout aguardando PONG da Polymarket.');
+          if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.terminate();
+          }
         }
       }, PolymarketWsService.PONG_TIMEOUT_MS);
     }, PolymarketWsService.KEEPALIVE_INTERVAL_MS);
@@ -522,26 +575,31 @@ export class PolymarketWsService {
     }
 
     if (this.isWsBookEvent(parsed)) {
+      this.markMarketEventActivity();
       this.updateBookCache(parsed);
       return;
     }
 
     if (this.isWsPriceChangeEvent(parsed)) {
+      this.markMarketEventActivity();
       this.applyPriceChanges(parsed);
       return;
     }
 
     if (this.isWsLastTradePriceEvent(parsed)) {
+      this.markMarketEventActivity();
       this.updateLastTradeCache(parsed);
       return;
     }
 
     if (this.isWsMarketResolvedEvent(parsed)) {
+      this.markMarketEventActivity();
       this.emitMarketResolved(parsed);
       return;
     }
 
     if (this.isWsBestBidAskEvent(parsed)) {
+      this.markMarketEventActivity();
       this.updateBestBidAskCache(parsed);
     }
   }
@@ -771,10 +829,39 @@ export class PolymarketWsService {
     };
 
     this.lastMarketResolvedEvent = resolved;
+    this.marketResolvedById.set(resolved.market, resolved);
 
     for (const listener of this.marketResolvedListeners) {
       listener(resolved);
     }
+  }
+
+  private markIncomingMessageActivity(): void {
+    this.lastMessageAt = Date.now();
+  }
+
+  private markMarketEventActivity(): void {
+    this.lastMarketEventAt = Date.now();
+  }
+
+  private resolveHealthStatus(): 'LIVE' | 'STALE' | 'DEGRADED' {
+    if (!this.connected) {
+      return 'DEGRADED';
+    }
+
+    if (!this.lastMarketEventAt) {
+      return 'STALE';
+    }
+
+    return Date.now() - this.lastMarketEventAt > this.wsStaleAfterMs ? 'STALE' : 'LIVE';
+  }
+
+  private normalizeStaleAfterMs(value: number | undefined): number {
+    if (!Number.isFinite(value) || value === undefined || value < 2000) {
+      return PolymarketWsService.DEFAULT_STALE_AFTER_MS;
+    }
+
+    return Math.floor(value);
   }
 
   private isWsBestBidAskEvent(value: object): value is WsBestBidAskEvent {

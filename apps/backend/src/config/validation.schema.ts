@@ -36,6 +36,8 @@ export const validationSchema = Joi.object({
   DATA_API: Joi.string().uri().required(),
   RELAYER_URL: Joi.string().uri().required(),
   WS_URL: Joi.string().uri({ scheme: ['ws', 'wss'] }).required(),
+  POLY_WS_STALE_AFTER_MS: Joi.number().integer().min(2_000).default(12_000),
+  POLY_DEGRADED_MIDPOINT_FALLBACK_COOLDOWN_MS: Joi.number().integer().min(5_000).default(15_000),
   POLYGON_CHAIN_ID: Joi.number().integer().required(),
 
   USDC_CONTRACT: Joi.string().pattern(hexAddressRegex).required(),
@@ -62,6 +64,17 @@ export const validationSchema = Joi.object({
   DRY_RUN: Joi.boolean().default(false),
   REAL_MODE_UNLOCKED: Joi.boolean().default(false),
   EXECUTOR_MODE_SWITCH_ENABLED: Joi.boolean().default(true),
+  EXECUTOR_ORDER_MIN_INTERVAL_MS: Joi.number().integer().min(50).default(100),
+  EXECUTOR_RETRY_425_DELAY_MS: Joi.number().integer().min(250).default(2000),
+  EXECUTOR_RETRY_429_BASE_DELAY_MS: Joi.number().integer().min(250).default(1000),
+  EXECUTOR_RETRY_503_DELAY_MS: Joi.number().integer().min(500).default(5000),
+  EXECUTOR_RETRY_429_MAX_ATTEMPTS: Joi.number().integer().min(1).max(10).default(3),
+  EXECUTOR_RETRY_503_MAX_ATTEMPTS: Joi.number().integer().min(1).max(10).default(3),
+
+  PREFLIGHT_ENABLED: Joi.boolean().default(true),
+  PREFLIGHT_INTERVAL_MS: Joi.number().integer().min(5_000).default(30_000),
+  PREFLIGHT_REQUIRED_AMOUNT_BASE_UNITS: Joi.string().pattern(/^\d+$/).default('1000000'),
+  PREFLIGHT_BLOCK_ACCOUNT_ON_FAILURE: Joi.boolean().default(true),
 
   LATENCY_LOOP_INTERVAL_MS: Joi.number().integer().min(500).default(2000),
   LATENCY_MIN_DIVERGENCE_PCT: Joi.number().positive().default(0.1),

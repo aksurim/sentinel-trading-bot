@@ -3,6 +3,124 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — R.3 concluida: preflight por conta com validacao L1/L2, EIP-712 e bloqueio automatico
+
+**Tipo:** Hardening Operacional (Preflight / Conta)
+
+**Causa raiz:**
+- A fase de operacao real exigia uma verificacao continua por conta ativa antes de qualquer envio real, incluindo autenticacao, assinatura e prontidao de BUY/SELL por token.
+
+**Solucao aplicada:**
+- Criado `AccountPreflightService` com ciclo periodico por conta ativa (sem envio de ordem real):
+  - valida credenciais L1/L2,
+  - valida assinatura EIP-712 via `createMarketOrder` (somente assinatura local),
+  - valida readiness `BUY`, `SELL/YES` e `SELL/NO` com tokenIds do mercado ativo.
+- `ClobService` recebeu metodo de preflight de autenticacao/assinatura sem `postOrder`.
+- Bloqueio automatico aplicado quando preflight reprova por invalidez real da conta (`isActive=false`), com trilha auditavel em `BotLog`.
+- Protecao anti-falso-positivo: falhas transientes de conectividade/rate limit nao bloqueiam conta automaticamente.
+- Configuracoes de preflight adicionadas ao ambiente:
+  - `PREFLIGHT_ENABLED`
+  - `PREFLIGHT_INTERVAL_MS`
+  - `PREFLIGHT_REQUIRED_AMOUNT_BASE_UNITS`
+  - `PREFLIGHT_BLOCK_ACCOUNT_ON_FAILURE`
+
+**Arquivos alterados:**
+- `apps/backend/src/executor/account-preflight.service.ts`
+- `apps/backend/src/executor/executor.module.ts`
+- `apps/backend/src/polymarket/clob.service.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `NOVO_CHECK_LIST.md`
+- `AGENT_CONTEXT.md`
+- `CHANGE_LOG.md`
+
+**Validacao tecnica executada:**
+- `pnpm --filter backend build` ✅
+
+## [2026-04-03] — R.2 concluida: WS-first com saude LIVE/STALE/DEGRADED + fallback degradado controlado
+
+**Tipo:** Hardening Operacional (Market Data / Risco)
+
+**Causa raiz:**
+- A etapa de operacao real exigia eliminar dependencia de polling agressivo para dados de mercado e formalizar degradacao segura quando o WS envelhece.
+
+**Solucao aplicada:**
+- `PolymarketWsService` passou a expor saude de conexao (`LIVE`, `STALE`, `DEGRADED`) com telemetria de `lastMarketEventAt`, `lastPongAt` e `staleAfterMs`.
+- Keepalive `PING/PONG` endurecido: timeout de `PONG` agora encerra socket para forcar reconexao automatica.
+- Re-subscribe deterministico: `assets_ids` normalizados e ordenados para evitar drift entre ciclos.
+- Evento `market_resolved` consolidado em cache por `marketId`, com consulta direta para bloqueio de risco.
+- `RiskService` passou a bloquear sinal em mercado ja resolvido pelo WS (`MARKET_RESOLVED_WS`) antes de tentativa de ordem.
+- `LatencyMonitorService` foi invertido para WS-first: tenta midpoint do cache WS primeiro e so ativa fallback de midpoint HTTP com cooldown quando WS estiver `STALE/DEGRADED`.
+- `DashboardGateway` agora propaga `wsHealth` no payload de `market:orderbook` e usa timestamp de snapshot WS (nao `Date.now()` artificial) para preservar sinal de frescor.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/websocket.service.ts`
+- `apps/backend/src/executor/risk.service.ts`
+- `apps/backend/src/strategies/btc5min/latency-monitor.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `NOVO_CHECK_LIST.md`
+- `AGENT_CONTEXT.md`
+- `CHANGE_LOG.md`
+
+**Validacao tecnica executada:**
+- `pnpm --filter backend build` ✅
+
+## [2026-04-03] — R.1 concluida: contrato FOK BTC5min + limites conservadores de execucao
+
+**Tipo:** Hardening Operacional (Executor / Config)
+
+**Causa raiz:**
+- A fase de operacao real exigia fechar o contrato de execucao sem ambiguidade para BTC5min e padronizar tratamento conservador de limite/erro antes de qualquer validacao com capital real.
+
+**Solucao aplicada:**
+- `ExecutorService` passou a forcar `FOK` para sinais da estrategia `btc5min`, ignorando `orderType` divergente com log de governanca (`R1`).
+- Consolidado pacing minimo entre tentativas de envio de ordem (`executor.orderMinIntervalMs`) para reduzir risco de burst.
+- Consolidada estrategia de retry no executor para erros operacionais da fase real:
+  - `425`: espera fixa configuravel;
+  - `429`: backoff exponencial com jitter e limite maximo de tentativas;
+  - `503`: espera fixa configuravel e limite maximo de tentativas.
+- Politica de fee/tick mantida dinamica no fluxo de ordem via `ClobService` (consulta de `feeRateBps` + `tickSize` antes da assinatura).
+- Checklist oficial atualizado com `R.1` marcada como concluida.
+
+**Arquivos alterados:**
+- `apps/backend/src/executor/executor.service.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `NOVO_CHECK_LIST.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Sempre fechar contrato operacional por estrategia (tipo de ordem + retry/rate-limit + fonte dinamica de fee/tick) antes de liberar qualquer gate de validacao real.
+
+## [2026-04-03] — FASE R iniciada com R.0 concluida (governanca obrigatoria)
+
+**Tipo:** Governanca Operacional
+
+**Causa raiz:**
+- A etapa de operacao real precisava iniciar com evidencia objetiva de governanca, sem execucao por tentativa e erro.
+
+**Solucao aplicada:**
+- R.0 marcado como concluido no checklist oficial (`NOVO_CHECK_LIST.md`).
+- Execucao da FASE R estabelecida em branch dedicada fora da `main`:
+  - `feature/fase-r-operacao-real-playbook`.
+- Leitura confirmada dos guias obrigatorios da fase real:
+  - `docs/polymarket/INDEX.md`
+  - `docs/polymarket/SUMARIO_RAPIDO.md`
+  - `docs/polymarket/03_ordens.md`
+  - `docs/polymarket/04_websocket.md`
+  - `docs/polymarket/05_fees_ticksize.md`
+  - `docs/polymarket/08_erros_rate_limits.md`
+- Bloqueio operacional mantido: sem envio real enquanto houver pendencias em `R.1` ate `R.6`.
+
+**Arquivos alterados:**
+- `NOVO_CHECK_LIST.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Sempre iniciar fases de risco financeiro com governanca formal concluida e evidenciada antes de qualquer codigo de execucao real.
+
 ## [2026-04-03] — Governanca da FASE R: operacao real sem achismo (WS-first + gates)
 
 **Tipo:** Governanca Operacional / Documentacao

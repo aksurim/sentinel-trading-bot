@@ -103,24 +103,24 @@
 ## FASE R — PILAR 4 (OPERACAO REAL)
 
 ### R.0 Governanca obrigatoria (antes de qualquer codigo de ordem real)
-- [ ] Executar toda a FASE R em branch dedicada fora da `main` (ex.: `feature/fase-r-*`).
-- [ ] Confirmar leitura completa dos guias: `INDEX.md`, `SUMARIO_RAPIDO.md`, `03_ordens.md`, `04_websocket.md`, `05_fees_ticksize.md`, `08_erros_rate_limits.md`.
-- [ ] Bloquear qualquer envio real enquanto existir item pendente em `R.1` ate `R.6`.
+- [x] Executar toda a FASE R em branch dedicada fora da `main` (ex.: `feature/fase-r-*`).
+- [x] Confirmar leitura completa dos guias: `INDEX.md`, `SUMARIO_RAPIDO.md`, `03_ordens.md`, `04_websocket.md`, `05_fees_ticksize.md`, `08_erros_rate_limits.md`.
+- [x] Bloquear qualquer envio real enquanto existir item pendente em `R.1` ate `R.6`.
 
 ### R.1 Contrato operacional e limites (sem ordem real)
-- [ ] Consolidar contrato de execucao real: `FOK` para entradas BTC 5min, sem excecao.
-- [ ] Consolidar politica de fee/tick: `feeRateBps` dinamico + validacao de tick size antes de assinar.
-- [ ] Consolidar limites conservadores de rate limit (bot) e estrategia de backoff para `429/425/503`.
+- [x] Consolidar contrato de execucao real: `FOK` para entradas BTC 5min, sem excecao.
+- [x] Consolidar politica de fee/tick: `feeRateBps` dinamico + validacao de tick size antes de assinar.
+- [x] Consolidar limites conservadores de rate limit (bot) e estrategia de backoff para `429/425/503`.
 
 ### R.2 Dados de mercado WS-first (sem polling agressivo)
-- [ ] Validar fluxo WS mercado (`/ws/market`) como fonte primaria de `best_bid_ask`, `book`, `market_resolved`.
-- [ ] Garantir keepalive `PING/PONG` e reconexao com re-subscribe deterministico.
-- [ ] Garantir fallback degradado quando WS ficar `STALE`, sem loop agressivo de `GET /book`.
+- [x] Validar fluxo WS mercado (`/ws/market`) como fonte primaria de `best_bid_ask`, `book`, `market_resolved`.
+- [x] Garantir keepalive `PING/PONG` e reconexao com re-subscribe deterministico.
+- [x] Garantir fallback degradado quando WS ficar `STALE`, sem loop agressivo de `GET /book`.
 
 ### R.3 Preflight por conta (sem enviar ordem)
-- [ ] Validar credenciais L1/L2 por conta ativa e assinatura EIP-712 sem expor segredos.
-- [ ] Validar readiness BUY/SELL por conta (saldo + allowance + token correto).
-- [ ] Validar bloqueio automatizado de conta quando readiness estiver invalido.
+- [x] Validar credenciais L1/L2 por conta ativa e assinatura EIP-712 sem expor segredos.
+- [x] Validar readiness BUY/SELL por conta (saldo + allowance + token correto).
+- [x] Validar bloqueio automatizado de conta quando readiness estiver invalido.
 
 ### R.4 Dry-run auditavel de producao (ainda sem capital real)
 - [ ] Executar bateria DRY_RUN com trilha auditavel completa (`priceSource`, `midpoint`, `feeRateBps`, `orderbookSnapshot`).

@@ -109,6 +109,7 @@ interface MarketOrderbookPayload {
   blockedReason: 'AGUARDANDO_NOVA_JANELA' | 'AGUARDANDO_CAPTURA_BEAT' | null;
   timestamp: number;
   source: 'polymarket:ws';
+  wsHealth: 'LIVE' | 'STALE' | 'DEGRADED';
 }
 
 const DASHBOARD_NAMESPACE = '/dashboard';
@@ -498,6 +499,9 @@ export class DashboardGateway
         bestBidAskSnapshot?.spread ??
         String(this.parseNumberLike(bestAskRaw, 0) - this.parseNumberLike(bestBidRaw, 0));
 
+      const sourceTimestamp =
+        Math.max(bestBidAskSnapshot?.updatedAt ?? 0, depthSnapshot?.updatedAt ?? 0) || Date.now();
+
       const bestBid = this.parseNumberLike(bestBidRaw, Number.NaN);
       const bestAsk = this.parseNumberLike(bestAskRaw, Number.NaN);
       const midpoint =
@@ -536,8 +540,9 @@ export class DashboardGateway
         capturedAtBinance: windowSnapshot?.capturedAtBinance ?? null,
         isWindowReady: windowSnapshot?.isWindowReady ?? false,
         blockedReason: windowSnapshot?.blockedReason ?? null,
-        timestamp: Date.now(),
+        timestamp: sourceTimestamp,
         source: 'polymarket:ws',
+        wsHealth: wsStatus.health,
       };
 
       emittedPayloads.push(payload);
@@ -549,7 +554,8 @@ export class DashboardGateway
         marketId,
         marketKey,
         strategyId,
-        timestamp: Date.now(),
+        timestamp: emittedPayloads[emittedPayloads.length - 1]?.timestamp ?? Date.now(),
+        wsHealth: wsStatus.health,
         entries: emittedPayloads,
       });
 

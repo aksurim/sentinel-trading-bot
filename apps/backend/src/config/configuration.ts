@@ -20,6 +20,10 @@ export default () => ({
     dataApi: process.env.DATA_API,
     relayerUrl: process.env.RELAYER_URL,
     wsUrl: process.env.WS_URL,
+    wsStaleAfterMs: Number(process.env.POLY_WS_STALE_AFTER_MS ?? 12000),
+    degradedMidpointFallbackCooldownMs: Number(
+      process.env.POLY_DEGRADED_MIDPOINT_FALLBACK_COOLDOWN_MS ?? 15000,
+    ),
     polygonChainId: Number(process.env.POLYGON_CHAIN_ID ?? 137),
     account1: {
       apiKey: process.env.POLY_API_KEY_1,
@@ -58,6 +62,18 @@ export default () => ({
     dryRun: process.env.DRY_RUN === 'true',
     realModeUnlocked: process.env.REAL_MODE_UNLOCKED === 'true',
     modeSwitchEnabled: process.env.EXECUTOR_MODE_SWITCH_ENABLED !== 'false',
+    orderMinIntervalMs: Number(process.env.EXECUTOR_ORDER_MIN_INTERVAL_MS ?? 100),
+    retry425DelayMs: Number(process.env.EXECUTOR_RETRY_425_DELAY_MS ?? 2000),
+    retry429BaseDelayMs: Number(process.env.EXECUTOR_RETRY_429_BASE_DELAY_MS ?? 1000),
+    retry503DelayMs: Number(process.env.EXECUTOR_RETRY_503_DELAY_MS ?? 5000),
+    retry429MaxAttempts: Number(process.env.EXECUTOR_RETRY_429_MAX_ATTEMPTS ?? 3),
+    retry503MaxAttempts: Number(process.env.EXECUTOR_RETRY_503_MAX_ATTEMPTS ?? 3),
+  },
+  preflight: {
+    enabled: process.env.PREFLIGHT_ENABLED !== 'false',
+    intervalMs: Number(process.env.PREFLIGHT_INTERVAL_MS ?? 30_000),
+    requiredAmountBaseUnits: process.env.PREFLIGHT_REQUIRED_AMOUNT_BASE_UNITS ?? '1000000',
+    blockAccountOnFailure: process.env.PREFLIGHT_BLOCK_ACCOUNT_ON_FAILURE !== 'false',
   },
   latency: {
     loopIntervalMs: Number(process.env.LATENCY_LOOP_INTERVAL_MS ?? 2000),

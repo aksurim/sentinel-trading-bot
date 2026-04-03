@@ -50,6 +50,18 @@ export interface TradingReadinessView {
   allowance?: string;
 }
 
+export interface AuthSignaturePreflightView {
+  l1L2Valid: boolean;
+  eip712Valid: boolean;
+  accountId: string;
+  walletAddress: string;
+  signerAddress: string;
+  signatureType: number;
+  tokenId: string;
+  reason?: string;
+  validatedAt: number;
+}
+
 export type AllowanceReleaseScope = 'EXATO' | 'MAX';
 
 export interface ReleaseAllowanceParams {
@@ -571,6 +583,77 @@ export class ClobService {
 	}
   }
 
+  async validateAuthAndSignaturePreflight(
+	accountId: string,
+	tokenId: string,
+  ): Promise<AuthSignaturePreflightView> {
+	const normalizedAccountId = accountId.trim();
+	const normalizedTokenId = tokenId.trim();
+
+	if (!normalizedAccountId) {
+	  throw new Error('accountId e obrigatorio para preflight de autenticacao.');
+	}
+
+	if (!normalizedTokenId) {
+	  throw new Error('tokenId e obrigatorio para preflight de assinatura EIP-712.');
+	}
+
+	const credentials = await this.accountsService.getTradingCredentials(normalizedAccountId);
+	const validatedAt = Date.now();
+
+	try {
+	  const client = await this.getTradingClientWithCredentials(normalizedAccountId);
+	  const preflightRequiredAmount = this.configService.get<string>(
+		'preflight.requiredAmountBaseUnits',
+		'1000000',
+	  );
+	  const feeRateBps = await this.getFeeRate(normalizedTokenId);
+	  const tickSize = await this.getTickSize(normalizedTokenId);
+	  const midpoint = this.clampProbability(await this.getMidpoint(normalizedTokenId));
+	  const negRisk = await this.getNegRisk(normalizedTokenId);
+
+	  const signedOrder = await this.createSignedMarketOrder(
+		client,
+		{
+		  tokenId: normalizedTokenId,
+		  side: 'BUY',
+		  amount: 1,
+		  requiredAmount: preflightRequiredAmount,
+		  price: midpoint,
+		},
+		feeRateBps,
+		tickSize,
+		negRisk,
+	  );
+
+	  const eip712Valid = this.hasSignedOrderSignature(signedOrder) && this.hasSignedOrderSalt(signedOrder);
+
+	  return {
+		l1L2Valid: true,
+		eip712Valid,
+		accountId: normalizedAccountId,
+		walletAddress: credentials.walletAddress,
+		signerAddress: credentials.signerAddress,
+		signatureType: credentials.signatureType,
+		tokenId: normalizedTokenId,
+		validatedAt,
+		reason: eip712Valid ? undefined : 'Signed order sem assinatura/salt valido no preflight.',
+	  };
+	} catch (error: unknown) {
+	  return {
+		l1L2Valid: false,
+		eip712Valid: false,
+		accountId: normalizedAccountId,
+		walletAddress: credentials.walletAddress,
+		signerAddress: credentials.signerAddress,
+		signatureType: credentials.signatureType,
+		tokenId: normalizedTokenId,
+		validatedAt,
+		reason: this.getErrorMessage(error),
+	  };
+	}
+  }
+
   private parseBaseUnitsAmount(value: string): bigint {
 	const normalizedValue = value.trim();
 
@@ -579,6 +662,22 @@ export class ClobService {
 	}
 
 	return BigInt(normalizedValue);
+  }
+
+  private clampProbability(value: number): number {
+	if (!Number.isFinite(value)) {
+	  return 0.5;
+	}
+
+	if (value < 0.01) {
+	  return 0.01;
+	}
+
+	if (value > 0.99) {
+	  return 0.99;
+	}
+
+	return value;
   }
 
   private getErrorMessage(error: unknown): string {
@@ -912,6 +1011,24 @@ export class ClobService {
 	}
 
 	throw new Error('Signed order sem salt para unicidade da ordem.');
+  }
+
+  private hasSignedOrderSalt(signedOrder: unknown): boolean {
+	if (typeof signedOrder !== 'object' || signedOrder === null) {
+	  return false;
+	}
+
+	const maybeSalt = (signedOrder as Record<string, unknown>).salt;
+	return typeof maybeSalt === 'string' || typeof maybeSalt === 'number';
+  }
+
+  private hasSignedOrderSignature(signedOrder: unknown): boolean {
+	if (typeof signedOrder !== 'object' || signedOrder === null) {
+	  return false;
+	}
+
+	const maybeSignature = (signedOrder as Record<string, unknown>).signature;
+	return typeof maybeSignature === 'string' && maybeSignature.trim().length > 0;
   }
 
   private async tryPostOrder(

@@ -4,6 +4,7 @@ import { PrismaService } from '../database/prisma.service';
 import { StrategyConfigService } from '../strategies/strategy-config.service';
 import { RedisService } from '../redis/redis.service';
 import { ClobService } from '../polymarket/clob.service';
+import { PolymarketWsService } from '../polymarket/websocket.service';
 
 const MARKET_ORDERBOOK_LIVE_KEY = 'btc5m:orderbook:live';
 const SETTLEMENT_HIGH_MID = 0.99;
@@ -72,6 +73,7 @@ export class RiskService {
     private readonly strategyConfigService: StrategyConfigService,
     private readonly redisService: RedisService,
     private readonly clobService: ClobService,
+    private readonly polymarketWsService: PolymarketWsService,
   ) {
     this.fallbackMaxPositionUsdc = this.configService.get<number>(
       'risk.maxPositionUsdc',
@@ -207,9 +209,14 @@ export class RiskService {
         );
       }
 
-      // Validação 7: Mercado ainda está ativo (verifica em Trade)
-      // Nota: A verificação de mercado resolvido é feita no ExecutorService
-      // quando tenta criar a ordem (será rejeitado com erro 404 da API)
+      // Validacao 8: bloquear mercado ja resolvido via feed WS market_resolved
+      if (this.polymarketWsService.isMarketResolved(signal.marketId)) {
+        await this.logRejection(signal, 'MARKET_RESOLVED_WS', signal.marketId);
+        return this.rejectSignal(
+          'MARKET_RESOLVED_WS',
+          `Mercado ${signal.marketId} marcado como resolvido no feed WS. Entrada bloqueada.`,
+        );
+      }
 
       // ✅ Sinal aprovado!
       this.logger.debug(

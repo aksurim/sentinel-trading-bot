@@ -185,8 +185,8 @@ Atualizacao operacional desta rodada:
 - Governanca de branch obrigatoria para FASE R: executar fora da `main` em branch dedicada.
 
 Proximo passo oficial do roteiro:
-- Iniciar `R.0 Governanca obrigatoria` no `NOVO_CHECK_LIST.md`.
-- Confirmar leitura dos guias Polymarket mandatórios antes de qualquer codigo de ordem real.
+- Iniciar `R.4 Dry-run auditavel de producao (ainda sem capital real)` no `NOVO_CHECK_LIST.md`.
+- Manter bloqueio de envio real enquanto houver pendencias em `R.4` ate `R.6`.
 
 Regra adicional desta etapa:
 - Em caso de duvida de fonte de preco/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.

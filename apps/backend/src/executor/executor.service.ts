@@ -58,6 +58,13 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
   private dryRunMode = false;
   private readonly realModeUnlocked: boolean;
   private readonly modeSwitchEnabled: boolean;
+  private readonly orderMinIntervalMs: number;
+  private readonly retry425DelayMs: number;
+  private readonly retry429BaseDelayMs: number;
+  private readonly retry503DelayMs: number;
+  private readonly retry429MaxAttempts: number;
+  private readonly retry503MaxAttempts: number;
+  private lastOrderAttemptAtMs = 0;
 
   constructor(
     private readonly configService: ConfigService,
@@ -71,6 +78,12 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     this.dryRunMode = this.configService.get<boolean>('executor.dryRun', false);
     this.realModeUnlocked = this.configService.get<boolean>('executor.realModeUnlocked', false);
     this.modeSwitchEnabled = this.configService.get<boolean>('executor.modeSwitchEnabled', true);
+    this.orderMinIntervalMs = this.configService.get<number>('executor.orderMinIntervalMs', 100);
+    this.retry425DelayMs = this.configService.get<number>('executor.retry425DelayMs', 2000);
+    this.retry429BaseDelayMs = this.configService.get<number>('executor.retry429BaseDelayMs', 1000);
+    this.retry503DelayMs = this.configService.get<number>('executor.retry503DelayMs', 5000);
+    this.retry429MaxAttempts = this.configService.get<number>('executor.retry429MaxAttempts', 3);
+    this.retry503MaxAttempts = this.configService.get<number>('executor.retry503MaxAttempts', 3);
   }
 
   onModuleInit() {
@@ -235,15 +248,10 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
           `(${signal.side} ${signal.tokenId}) size=$${suggestedSize.toFixed(2)} source=polymarket:midpoint`,
       );
 
+      await this.enforceOrderInterval();
+
       // Usar ClobService que já gerencia o cliente CLOB
-      const orderResult = await this.clobService.placeOrder(signal.accountId, {
-        tokenId: signal.tokenId,
-        side: 'BUY',
-        price: suggestedPrice,
-        amount: suggestedSize,
-        requiredAmount: this.toBaseUnitsString(suggestedSize),
-        orderType: this.resolveOrderType(signal.orderType),
-      });
+      const orderResult = await this.placeOrderWithRetries(signal, suggestedPrice, suggestedSize);
 
       // Verificar se ordem foi criada
       if (!orderResult || !orderResult.orderId) {
@@ -460,7 +468,18 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     return lag > 0 ? lag : 0;
   }
 
-  private resolveOrderType(orderType: TradingSignal['orderType']): OrderType {
+  private resolveOrderType(signal: TradingSignal): OrderType {
+    // Contrato operacional R.1: entradas BTC5min sempre FOK.
+    if (signal.strategyId === 'btc5min') {
+      if (signal.orderType && signal.orderType !== 'FOK') {
+        this.logger.warn(
+          `[R1] orderType ${signal.orderType} ignorado para btc5min; aplicando FOK obrigatorio.`,
+        );
+      }
+      return OrderType.FOK;
+    }
+
+    const orderType = signal.orderType;
     if (orderType === 'GTC') {
       return OrderType.GTC;
     }
@@ -485,5 +504,118 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
       timestamp: snapshot.timestamp,
       source: 'polymarket:ws',
     };
+  }
+
+  private async placeOrderWithRetries(
+    signal: TradingSignal,
+    suggestedPrice: number,
+    suggestedSize: number,
+  ) {
+    let attempt429 = 0;
+    let attempt503 = 0;
+
+    while (true) {
+      this.lastOrderAttemptAtMs = Date.now();
+
+      try {
+        return await this.clobService.placeOrder(signal.accountId, {
+          tokenId: signal.tokenId,
+          side: 'BUY',
+          price: suggestedPrice,
+          amount: suggestedSize,
+          requiredAmount: this.toBaseUnitsString(suggestedSize),
+          orderType: this.resolveOrderType(signal),
+        });
+      } catch (error: unknown) {
+        const errorMessage = this.getErrorMessage(error);
+
+        if (this.isError425(errorMessage)) {
+          this.logger.warn(
+            `[RETRY_425] ${signal.accountId} aguardando ${this.retry425DelayMs}ms antes de nova tentativa.`,
+          );
+          await this.sleep(this.retry425DelayMs);
+          continue;
+        }
+
+        if (this.isError429(errorMessage)) {
+          attempt429 += 1;
+          if (attempt429 > this.retry429MaxAttempts) {
+            throw new Error(
+              `Rate limit persistente apos ${this.retry429MaxAttempts} tentativas (429): ${errorMessage}`,
+            );
+          }
+
+          const delayMs = this.calculate429DelayMs(attempt429);
+          this.logger.warn(
+            `[RETRY_429] ${signal.accountId} tentativa ${attempt429}/${this.retry429MaxAttempts}; aguardando ${delayMs}ms.`,
+          );
+          await this.sleep(delayMs);
+          continue;
+        }
+
+        if (this.isError503(errorMessage)) {
+          attempt503 += 1;
+          if (attempt503 > this.retry503MaxAttempts) {
+            throw new Error(
+              `Servico indisponivel apos ${this.retry503MaxAttempts} tentativas (503): ${errorMessage}`,
+            );
+          }
+
+          this.logger.error(
+            `[RETRY_503] ${signal.accountId} tentativa ${attempt503}/${this.retry503MaxAttempts}; aguardando ${this.retry503DelayMs}ms.`,
+          );
+          await this.sleep(this.retry503DelayMs);
+          continue;
+        }
+
+        throw error;
+      }
+    }
+  }
+
+  private async enforceOrderInterval(): Promise<void> {
+    const now = Date.now();
+    const elapsed = now - this.lastOrderAttemptAtMs;
+    const waitMs = this.orderMinIntervalMs - elapsed;
+
+    if (waitMs > 0) {
+      await this.sleep(waitMs);
+    }
+  }
+
+  private isError425(errorMessage: string): boolean {
+    const normalized = errorMessage.toUpperCase();
+    return normalized.includes(' 425') || normalized.includes('HTTP 425') || normalized.includes('TOO EARLY');
+  }
+
+  private isError429(errorMessage: string): boolean {
+    const normalized = errorMessage.toUpperCase();
+    return normalized.includes(' 429') || normalized.includes('HTTP 429') || normalized.includes('RATE LIMIT');
+  }
+
+  private isError503(errorMessage: string): boolean {
+    const normalized = errorMessage.toUpperCase();
+    return normalized.includes(' 503') || normalized.includes('HTTP 503') || normalized.includes('SERVICE UNAVAILABLE');
+  }
+
+  private calculate429DelayMs(attempt: number): number {
+    const expoFactor = Math.max(0, attempt - 1);
+    const baseDelay = this.retry429BaseDelayMs * 2 ** expoFactor;
+    const jitter = Math.floor(Math.random() * 250);
+    return baseDelay + jitter;
+  }
+
+  private async sleep(ms: number): Promise<void> {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  private getErrorMessage(error: unknown): string {
+    if (error instanceof Error) {
+      return error.message;
+    }
+
+    return String(error);
   }
 }
