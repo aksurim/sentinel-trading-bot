@@ -47,6 +47,15 @@ Antes de liberar `5.2.15` (ordem real), o operador deve validar:
 
 Enquanto esse gate não estiver concluído no `NOVO_CHECK_LIST.md`, **não iniciar operação com capital real**.
 
+### 🧭 Protocolo da FASE R (momento mais crítico)
+
+- Executar a FASE R inteira em branch dedicada fora da `main`.
+- Trabalhar com método WS-first para leitura de mercado (`/ws/market`) e evitar polling agressivo.
+- Não fazer tentativa e erro em produção: primeiro DRY_RUN auditável, depois Go/No-Go formal.
+- Para BTC 5min em real: entrada `FOK`, `feeRateBps` dinâmico e validação de tick size antes de assinar.
+- Em erro de limite/infra (`429/425/503`): aplicar backoff controlado, sem spam de requisição.
+- Só habilitar `DRY_RUN=false` após checklist R.0-R.6 aprovado pelo operador.
+
 ---
 
 ## 🚀 Quick Start
@@ -262,6 +271,7 @@ sentinel-trading-bot/
 4. **[ANTIGO_CHECK_LIST.md](ANTIGO_CHECK_LIST.md)** — Histórico (somente consulta)
 5. **[AGENT_CONTEXT.md](AGENT_CONTEXT.md)** — Contexto rápido de sessão
 6. **[docs/polymarket/INDEX.md](docs/polymarket/INDEX.md)** — Mapa da API Polymarket
+7. **[docs/polymarket/SUMARIO_RAPIDO.md](docs/polymarket/SUMARIO_RAPIDO.md)** — Atalho de tópicos críticos
 
 ### Documentação Polymarket (Fonte de Verdade)
 Guias principais (leia nesta ordem):

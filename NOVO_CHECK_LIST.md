@@ -101,9 +101,41 @@
 ---
 
 ## FASE R — PILAR 4 (OPERACAO REAL)
-- [ ] Bloqueada ate concluir FASE B + FASE C + validacoes.
-- [ ] Antes de codar, revisar `docs/polymarket/INDEX.md` e guias oficiais.
-- [ ] So liberar com checklist de risco aprovado pelo operador.
+
+### R.0 Governanca obrigatoria (antes de qualquer codigo de ordem real)
+- [ ] Executar toda a FASE R em branch dedicada fora da `main` (ex.: `feature/fase-r-*`).
+- [ ] Confirmar leitura completa dos guias: `INDEX.md`, `SUMARIO_RAPIDO.md`, `03_ordens.md`, `04_websocket.md`, `05_fees_ticksize.md`, `08_erros_rate_limits.md`.
+- [ ] Bloquear qualquer envio real enquanto existir item pendente em `R.1` ate `R.6`.
+
+### R.1 Contrato operacional e limites (sem ordem real)
+- [ ] Consolidar contrato de execucao real: `FOK` para entradas BTC 5min, sem excecao.
+- [ ] Consolidar politica de fee/tick: `feeRateBps` dinamico + validacao de tick size antes de assinar.
+- [ ] Consolidar limites conservadores de rate limit (bot) e estrategia de backoff para `429/425/503`.
+
+### R.2 Dados de mercado WS-first (sem polling agressivo)
+- [ ] Validar fluxo WS mercado (`/ws/market`) como fonte primaria de `best_bid_ask`, `book`, `market_resolved`.
+- [ ] Garantir keepalive `PING/PONG` e reconexao com re-subscribe deterministico.
+- [ ] Garantir fallback degradado quando WS ficar `STALE`, sem loop agressivo de `GET /book`.
+
+### R.3 Preflight por conta (sem enviar ordem)
+- [ ] Validar credenciais L1/L2 por conta ativa e assinatura EIP-712 sem expor segredos.
+- [ ] Validar readiness BUY/SELL por conta (saldo + allowance + token correto).
+- [ ] Validar bloqueio automatizado de conta quando readiness estiver invalido.
+
+### R.4 Dry-run auditavel de producao (ainda sem capital real)
+- [ ] Executar bateria DRY_RUN com trilha auditavel completa (`priceSource`, `midpoint`, `feeRateBps`, `orderbookSnapshot`).
+- [ ] Validar `RiskService` bloqueando cenarios de expiracao, limite de posicoes e perda diaria.
+- [ ] Validar idempotencia operacional (`salt` unico, sem duplicidade de ordem).
+
+### R.5 Go/No-Go formal com operador
+- [ ] Montar checklist final de risco com evidencias objetivas da R.1-R.4.
+- [ ] Aprovar explicitamente com operador humano antes de habilitar `DRY_RUN=false`.
+- [ ] Definir valor minimo de validacao real (capital reduzido) e janela de observacao assistida.
+
+### R.6 Validacao real controlada (micro-lote)
+- [ ] Habilitar `DRY_RUN=false` somente para conta/mercado aprovado.
+- [ ] Executar micro-lote inicial e registrar resultado completo (entrada, saida, fee real, latencia, erro/retry).
+- [ ] Encerrar etapa com decisao formal: manter, ajustar ou rollback para `DRY_RUN=true`.
 
 ---
 

@@ -60,6 +60,11 @@ Ordem de leitura ao iniciar sessão:
   3. NOVO_CHECK_LIST.md
   4. ANTIGO_CHECK_LIST.md (somente consulta)
   5. docs\polymarket\INDEX.md
+  6. docs\polymarket\SUMARIO_RAPIDO.md
+  7. docs\polymarket\03_ordens.md
+  8. docs\polymarket\04_websocket.md
+  9. docs\polymarket\05_fees_ticksize.md
+  10. docs\polymarket\08_erros_rate_limits.md
 
 ---
 
@@ -168,29 +173,20 @@ Regra de implementação para o agente:
 Consultar `NOVO_CHECK_LIST.md` e iniciar sempre pelo primeiro item nao marcado.
 
 Diretriz operacional vigente:
-- Prioridade imediata: Pilar 2 (Simulacao) + Pilar 1 (Layout).
-- Operacao real permanece bloqueada ate validacao completa de simulacao e visibilidade.
-- Pilar 3 (Licensing) entra antes das etapas de seguranca definidas no novo norte.
+- Prioridade imediata: FASE R (Operacao Real) iniciando por governanca e preflight, sem envio real imediato.
+- Operacao real permanece bloqueada ate cumprir integralmente os gates R.0-R.6 no checklist oficial.
+- Pilar 3 (Licensing) permanece apos gate de operacao real conforme ordem vigente do checklist.
 
 Atualizacao operacional desta rodada:
-- Simulador agora deve ser tratado como parametrizavel por ambiente e por conta:
-  - ambiente: `SIMULATOR_*` em config,
-  - conta: `extraConfig.simulator` no `AccountStrategy`.
-- Liquidação precoce e stop-loss com confirmação por ticks são regras ativas e ajustáveis por configuração.
-- Drawdown maximo da sessao deve usar `equity` (caixa + posicao marcada), nunca somente `balanceUsdc`.
-- Com posicao aberta, exceder drawdown nao deve pausar o bot no meio da operacao; pausa automatica so sem posicao aberta.
-- Métricas de cockpit devem distinguir sempre:
-  - `total real` (contador cumulativo),
-  - `exibido na tabela` (janela/limit).
-- Tela `Trade` deve separar explicitamente `SIMULADOR (DRY RUN)` de `CONTA REAL (PREFLIGHT)`.
-- Historico de sinais deve sanitizar resumo/confianca (sem `undefined`; fallback `Sem resumo`/`N/D`).
-- Telas em transição operacional:
-  - `manter`: dashboard principal, trade, contas, estratégias,
-  - `corrigir`: históricos e settings até backend real,
-  - `ocultar temporariamente`: `exit-config` legado.
+- FASE R foi expandida em subfases (`R.0` ate `R.6`) no checklist oficial.
+- Regra WS-first ativa para fase real: mercado deve priorizar feed WS (`book`, `best_bid_ask`, `market_resolved`).
+- Execucao real BTC 5min exige contrato fechado: `FOK`, `feeRateBps` dinamico e validacao de tick size.
+- Tratamento de erro/limite deve aplicar estrategia conservadora com backoff para `429/425/503`.
+- Governanca de branch obrigatoria para FASE R: executar fora da `main` em branch dedicada.
 
 Proximo passo oficial do roteiro:
-- Iniciar `B.2 Validacao de simulacao` no `NOVO_CHECK_LIST.md` (lote 50+ trades + auditoria manual de 10 trades).
+- Iniciar `R.0 Governanca obrigatoria` no `NOVO_CHECK_LIST.md`.
+- Confirmar leitura dos guias Polymarket mandatórios antes de qualquer codigo de ordem real.
 
 Regra adicional desta etapa:
 - Em caso de duvida de fonte de preco/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.

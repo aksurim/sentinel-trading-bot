@@ -3,6 +3,35 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — Governanca da FASE R: operacao real sem achismo (WS-first + gates)
+
+**Tipo:** Governanca Operacional / Documentacao
+
+**Causa raiz:**
+- A etapa de operacao real exigia um plano formal com subfases e critérios de seguranca objetivos para evitar tentativa e erro em producao.
+
+**Solucao aplicada:**
+- `NOVO_CHECK_LIST.md` foi expandido com subfases `R.0` ate `R.6` para conduzir a liberacao real de forma controlada.
+- `BLUEPRINT.md` recebeu playbook da FASE R com diretrizes mandatórias:
+  - WS-first,
+  - FOK para BTC 5min,
+  - `feeRateBps` dinamico,
+  - validacao de tick size,
+  - tratamento controlado para `429/425/503`.
+- `REGRAS_PROJETO.md` e `README.md` foram atualizados com regra de branch dedicada fora da `main` para toda a FASE R.
+- `AGENT_CONTEXT.md` foi alinhado para refletir inicio oficial da FASE R por governanca/preflight, sem ordem real imediata.
+
+**Arquivos alterados:**
+- `NOVO_CHECK_LIST.md`
+- `BLUEPRINT.md`
+- `REGRAS_PROJETO.md`
+- `AGENT_CONTEXT.md`
+- `README.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Em qualquer etapa de risco financeiro, publicar primeiro o protocolo documental completo (gates, rollback e evidencias) antes de codar execucao real.
+
 ## [2026-04-03] — FASE C.3 concluida: audio operacional (BUY/SELL/WIN/LOSS)
 
 **Tipo:** Melhoria UX Operacional (Frontend)

@@ -811,6 +811,34 @@ Antes de qualquer validação com `DRY_RUN=false`, os itens abaixo são mandató
 Regra de progressão:
 - Só avançar para 5.2.15 (ordem real) após conclusão e evidência dos pontos 1–4.
 
+### Playbook de Produção — FASE R (Operação Real)
+
+Diretrizes mandatórias para a fase de operação com capital real:
+
+1. **Sem tentativa e erro em produção**
+   - Toda mudança deve ser validada em DRY_RUN com evidência antes de qualquer envio real.
+   - Em dúvida de comportamento de API, consultar guias locais e referências oficiais antes de codar.
+
+2. **WS-first para leitura de mercado**
+   - Priorizar `wss://ws-subscriptions-clob.polymarket.com/ws/market` para book/preço/estado de mercado.
+   - Evitar polling agressivo de `/book` e `/midpoint` quando o canal WS estiver saudável.
+
+3. **Contrato de execução real (BTC 5min)**
+   - Entrada com `FOK`.
+   - `feeRateBps` sempre dinâmico (sem hardcode).
+   - Tick size validado antes da assinatura/envio.
+
+4. **Tratamento de limite e erro**
+   - Operar com limites conservadores internos (abaixo do limite real da exchange).
+   - Em `429`: backoff exponencial com jitter.
+   - Em `425`: retry controlado.
+   - Em `503`: pausar execução e sinalizar status degradado.
+
+5. **Governança de rollout**
+   - FASE R deve ser executada em branch dedicada fora da `main`.
+   - `DRY_RUN=false` só com aprovação explícita do operador e checklist de risco aprovado.
+   - Primeira validação real deve usar micro-lote e janela de observação assistida.
+
 ---
 
 ## 7. AUTENTICAÇÃO DA DASHBOARD

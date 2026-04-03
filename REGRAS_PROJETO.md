@@ -82,6 +82,11 @@ Nunca gere todo o código de uma vez. Trabalhe por etapas atômicas:
 
 **O operador humano tem a palavra final em todas as etapas.**
 
+### Regra adicional para FASE R (Operacao Real)
+- Toda atividade da FASE R deve ser executada em branch dedicada fora da `main`.
+- So abrir PR/merge para `main` apos evidencias completas de risco e aprovacao explicita do operador.
+- E proibido habilitar `DRY_RUN=false` enquanto existir item pendente na FASE R do checklist oficial.
+
 ---
 
 ## 5. REGRAS TÉCNICAS
