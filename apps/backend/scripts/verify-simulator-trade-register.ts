@@ -14,6 +14,18 @@ class InMemoryRedisLike {
   }
 }
 
+class InMemoryConfigLike {
+  get<T>(_path: string): T | undefined {
+    return undefined;
+  }
+}
+
+class InMemoryPrismaLike {
+  readonly accountStrategy = {
+    findFirst: async () => null,
+  };
+}
+
 interface WindowPayload {
   marketId: string;
   slug: string;
@@ -40,7 +52,9 @@ interface OrderbookEntry {
 
 async function main(): Promise<void> {
   const redis = new InMemoryRedisLike();
-  const simulator = new SimulatorService(redis as never);
+  const config = new InMemoryConfigLike();
+  const prisma = new InMemoryPrismaLike();
+  const simulator = new SimulatorService(redis as never, config as never, prisma as never);
 
   const accountId = 'sim-verification-account';
   const now = Date.now();
