@@ -172,6 +172,10 @@ export const PositionsHistoryTable: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <div className="rounded border border-amber-700 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
+        Histórico em transição: os dados desta tabela vêm do estado local da sessão e podem não refletir todo o histórico persistido.
+      </div>
+
       {/* Filtros */}
       <div className="flex gap-4 flex-wrap">
         <div className="flex gap-2">

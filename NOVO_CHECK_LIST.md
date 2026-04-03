@@ -17,31 +17,52 @@
 ## FASE A — ALINHAMENTO DOCUMENTAL (AGORA)
 
 ### A.1 Governanca de documentos
-- [ ] Atualizar `REGRAS_PROJETO.md` para referenciar `NOVO_CHECK_LIST.md` como roteiro oficial.
-- [ ] Atualizar `AGENTS.md` para refletir estado real do monorepo e o novo roteiro oficial.
-- [ ] Atualizar `README.md` para remover links de arquivos descartados/inexistentes.
-- [ ] Definir regra objetiva: novo `.md` somente sob solicitacao explicita do operador.
+- [x] Atualizar `REGRAS_PROJETO.md` para referenciar `NOVO_CHECK_LIST.md` como roteiro oficial.
+- [x] Atualizar `AGENTS.md` para refletir estado real do monorepo e o novo roteiro oficial.
+- [x] Atualizar `README.md` para remover links de arquivos descartados/inexistentes.
+- [x] Definir regra objetiva: novo `.md` somente sob solicitacao explicita do operador.
 
 ### A.2 Contrato matematico da simulacao (V1)
-- [ ] Registrar no `BLUEPRINT.md` o contrato V1 da simulacao:
+- [x] Registrar no `BLUEPRINT.md` o contrato V1 da simulacao:
   - Entrada/Saida por `MID`.
   - `pnl = stake * (exitMid - entryMid)`.
   - `retorno = stake + pnl`.
   - Sem fee/slippage nesta fase.
-- [ ] Registrar exemplos numericos com UP e DOWN para auditoria manual.
+- [x] Registrar exemplos numericos com UP e DOWN para auditoria manual.
 
 ### A.3 Limpeza de referencias legadas
-- [ ] Remover dos docs oficiais referencias a arquivos descartados (ex.: `COMECE_AQUI.md`, `APROVACAO_OPERADOR.md` e afins).
-- [ ] Validar que nenhum documento oficial aponta para arquivo inexistente.
+- [x] Remover dos docs oficiais referencias a arquivos descartados (ex.: `COMECE_AQUI.md`, `APROVACAO_OPERADOR.md` e afins).
+- [x] Validar que nenhum documento oficial aponta para arquivo inexistente.
 
 ---
 
 ## FASE B — PILAR 2 (SIMULACAO)
 
 ### B.1 Correcao base do motor
-- [ ] Revisar leitura de precos para garantir consistencia de `MID` por lado (UP/DOWN).
-- [ ] Ajustar calculo de entrada, saida e PnL conforme contrato V1.
-- [ ] Logar por trade: `stake`, `entryMid`, `exitMid`, `pnl`, `retorno`, `saldoAntes`, `saldoDepois`.
+- [x] Revisar leitura de precos para garantir consistencia de `MID` por lado (UP/DOWN).
+- [x] Ajustar calculo de entrada, saida e PnL conforme contrato V1.
+- [x] Logar por trade: `stake`, `entryMid`, `exitMid`, `pnl`, `retorno`, `saldoAntes`, `saldoDepois`.
+
+### B.1.1 Hardening operacional (pre-B.2)
+- [x] Reduzir spam de `WARN` de heartbeat sem `heartbeat_id` na dashboard.
+- [x] Bloquear `Ligar BOT` enquanto janela/delta nao estiverem prontos (gate determinante).
+- [x] Tornar Cockpit da tela Trade funcional com registros visiveis de BUY/SELL/saldo.
+- [x] Exibir saldo real da conta selecionada no topo da dashboard.
+
+### B.1.2 Ajustes finais de leitura operacional (pre-B.2)
+- [x] Alinhar PnL da simulacao ao contrato V1 simplificado por stake no runtime da Trade.
+- [x] Padronizar exibicao de saldo real no topo com duas casas decimais.
+- [x] Fazer card de Sinal Atual expirar apos inatividade.
+- [x] Substituir card de fluxo vazio por caixas UP/DOWN com MID em centavos.
+- [x] Remover card de latencia da Trade e manter indicacao sutil de lag no cockpit.
+- [x] Corrigir mapeamento semantico de `Para cima`/`Para baixo` apos rollover (tokenId Yes/No -> UP/DOWN).
+
+### B.1.3 Governanca operacional do simulador e cockpit (pre-B.2)
+- [x] Tornar variaveis criticas do simulador configuraveis por ambiente (`SIMULATOR_*`) e por conta (`extraConfig.simulator`).
+- [x] Aplicar confirmacao por ticks para liquidação precoce e stop-loss com parametros ajustaveis.
+- [x] Corrigir contagem cumulativa de trades para nao travar em limite visual da tabela.
+- [x] Expor no cockpit diferenca entre `registros exibidos` e `total de registros`.
+- [x] Auditar telas defasadas e aplicar acao imediata: manter/corrigir/ocultar temporariamente.
 
 ### B.2 Validacao de simulacao
 - [ ] Rodar lote de 50+ trades simulados.

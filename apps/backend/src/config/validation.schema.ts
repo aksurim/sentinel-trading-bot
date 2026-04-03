@@ -66,5 +66,22 @@ export const validationSchema = Joi.object({
   LATENCY_MIN_VIABLE_MS: Joi.number().integer().min(100).default(800),
   LATENCY_EXECUTION_TIME_MS: Joi.number().integer().min(1).default(200),
   LATENCY_HISTORY_SIZE: Joi.number().integer().min(10).max(500).default(100),
+
+  SIMULATOR_INITIAL_BALANCE_USDC: Joi.number().positive().default(50),
+  SIMULATOR_MAX_STAKE_USDC: Joi.number().positive().default(3),
+  SIMULATOR_BINANCE_TRIGGER_DELTA_USD: Joi.number().positive().default(6),
+  SIMULATOR_SAIDA_SAFETY_PCT: Joi.number().min(0).max(2).default(0.5),
+  SIMULATOR_SAIDA_BONUS_PCT: Joi.number().min(0).max(3).default(1),
+  SIMULATOR_JANELA_INICIO_SEGUNDOS: Joi.number().integer().min(1).default(270),
+  SIMULATOR_JANELA_FIM_SEGUNDOS: Joi.number().integer().min(1).default(60),
+  SIMULATOR_MAX_POSITION_HOLD_MS: Joi.number().integer().min(1000).default(30000),
+  SIMULATOR_SAIDA_MIN_HOLD_MS: Joi.number().integer().min(0).default(2000),
+  SIMULATOR_STOP_LOSS_POLY_DELTA: Joi.number().min(0).max(1).default(0.05),
+  SIMULATOR_STOP_LOSS_CONFIRM_TICKS: Joi.number().integer().min(1).default(2),
+  SIMULATOR_STOP_LOSS_BINANCE_REVERSAL_DELTA_USD: Joi.number().min(0).default(1.5),
+  SIMULATOR_SETTLEMENT_HIGH_MID: Joi.number().min(0).max(1).default(0.98),
+  SIMULATOR_SETTLEMENT_LOW_MID: Joi.number().min(0).max(1).default(0.02),
+  SIMULATOR_SETTLEMENT_CONFIRM_TICKS: Joi.number().integer().min(1).default(3),
+  SIMULATOR_POST_CLOSE_COOLDOWN_MS: Joi.number().integer().min(0).default(3000),
 });
 

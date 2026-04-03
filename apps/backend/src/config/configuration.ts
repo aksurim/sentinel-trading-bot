@@ -64,5 +64,23 @@ export default () => ({
     executionTimeMs: Number(process.env.LATENCY_EXECUTION_TIME_MS ?? 200),
     historySize: Number(process.env.LATENCY_HISTORY_SIZE ?? 100),
   },
+  simulator: {
+    initialBalanceUsdc: Number(process.env.SIMULATOR_INITIAL_BALANCE_USDC ?? 50),
+    maxStakeUsdc: Number(process.env.SIMULATOR_MAX_STAKE_USDC ?? 3),
+    binanceTriggerDeltaUsd: Number(process.env.SIMULATOR_BINANCE_TRIGGER_DELTA_USD ?? 6),
+    saidaSafetyPct: Number(process.env.SIMULATOR_SAIDA_SAFETY_PCT ?? 0.5),
+    saidaBonusPct: Number(process.env.SIMULATOR_SAIDA_BONUS_PCT ?? 1.0),
+    janelaInicioSegundos: Number(process.env.SIMULATOR_JANELA_INICIO_SEGUNDOS ?? 270),
+    janelaFimSegundos: Number(process.env.SIMULATOR_JANELA_FIM_SEGUNDOS ?? 60),
+    maxPositionHoldMs: Number(process.env.SIMULATOR_MAX_POSITION_HOLD_MS ?? 30_000),
+    saidaMinHoldMs: Number(process.env.SIMULATOR_SAIDA_MIN_HOLD_MS ?? 2_000),
+    stopLossPolyDelta: Number(process.env.SIMULATOR_STOP_LOSS_POLY_DELTA ?? 0.05),
+    stopLossConfirmTicks: Number(process.env.SIMULATOR_STOP_LOSS_CONFIRM_TICKS ?? 2),
+    stopLossBinanceReversalDeltaUsd: Number(process.env.SIMULATOR_STOP_LOSS_BINANCE_REVERSAL_DELTA_USD ?? 1.5),
+    settlementHighMid: Number(process.env.SIMULATOR_SETTLEMENT_HIGH_MID ?? 0.98),
+    settlementLowMid: Number(process.env.SIMULATOR_SETTLEMENT_LOW_MID ?? 0.02),
+    settlementConfirmTicks: Number(process.env.SIMULATOR_SETTLEMENT_CONFIRM_TICKS ?? 3),
+    postCloseCooldownMs: Number(process.env.SIMULATOR_POST_CLOSE_COOLDOWN_MS ?? 3_000),
+  },
 });
 

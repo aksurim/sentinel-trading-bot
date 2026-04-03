@@ -27,14 +27,10 @@ export class Btc5minStrategy extends BaseStrategy {
       return;
     }
 
-    // O SimulatorService agora centraliza a lógica de tick.
-    // A estratégia apenas garante que o tick seja processado para as contas ativas.
-    for (const accountId of activeAccounts) {
-        // O processTick já é chamado globalmente pelo @Interval do simulador.
-        // A função deste ciclo é garantir que as contas estejam ativas no simulador.
-        await this.simulatorService.setEnabled(accountId, true);
-    }
-    this.logger.debug(`Ciclo da Btc5minStrategy concluído. ${activeAccounts.length} contas verificadas/ativadas no simulador.`);
+    // O processTick já é chamado globalmente pelo @Interval do simulador.
+    // IMPORTANTE: não forçar setEnabled(true) aqui, para preservar o controle manual
+    // do operador via botão Ligar/Parar BOT na UI.
+    this.logger.debug(`Ciclo da Btc5minStrategy concluído. ${activeAccounts.length} contas elegíveis verificadas.`);
   }
 
   private async findEligibleAccounts(): Promise<string[]> {

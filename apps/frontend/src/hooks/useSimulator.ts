@@ -77,6 +77,13 @@ export function useSimulator(params: UseSimulatorParams) {
           throw new Error(`Falha ao alterar estado do bot (${response.status}).`);
         }
 
+        const payload = (await response.json()) as { success?: boolean; message?: string };
+        if (payload.success === false) {
+          setError(payload.message ?? 'Ativacao do bot bloqueada pelo gate da janela/delta.');
+          await fetchSummary();
+          return false;
+        }
+
         await fetchSummary();
         return true;
       } catch (requestError) {

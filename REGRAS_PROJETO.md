@@ -29,6 +29,9 @@ Ao iniciar qualquer sessão ou interação, leia obrigatoriamente estes arquivos
 | `CHANGE_LOG.md` | Memória de erros — histórico de falhas e correções | raiz do projeto |
 | `README.md` | Visão geral do projeto | raiz do projeto |
 
+**Roteiro oficial de execução:** `NOVO_CHECK_LIST.md`.
+Use `ANTIGO_CHECK_LIST.md` somente como histórico de consulta, nunca para definir próximos passos.
+
 **Nunca inicie código sem ter lido os arquivos oficiais.** Se algum não existir ainda, pergunte antes de criar.
 
 ---
@@ -207,6 +210,7 @@ Sob nenhuma circunstância apague, remova ou sobrescreva seções de documentaç
 ### NOVO_CHECK_LIST.md (O Roteiro Oficial)
 - **Quando atualizar:** após validação final de uma tarefa E após atualização do CHANGE_LOG.md
 - Marcar `[x]` é o ato de confirmar: funcionalidade entregue, testada e documentada
+- Este é o único checklist que define a ordem de execução vigente do projeto.
 
 ### ANTIGO_CHECK_LIST.md (Histórico)
 - Arquivo de referência histórica.

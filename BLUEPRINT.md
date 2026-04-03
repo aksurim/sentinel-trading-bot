@@ -509,6 +509,76 @@ Quando `confiança >= 0.65`:
 5. Aguarda resolução via WebSocket (`market_resolved` event)
 6. Registra resultado no banco de dados
 
+### Contrato Matemático da Simulação (V1)
+
+Escopo V1 (obrigatório nesta fase):
+- Entrada e saída por `MID`.
+- Sem fee e sem slippage.
+
+Definições:
+- `entryMid`: preço MID na entrada.
+- `exitMid`: preço MID na saída.
+- `stake`: valor investido em USDC.
+- `shares`: quantidade simulada comprada.
+
+Fórmulas canônicas (stake em USDC):
+```
+shares = stake / entryMid
+exitValue = shares * exitMid
+pnl = exitValue - stake
+retorno = stake + pnl
+```
+
+Forma simplificada para auditoria (quando stake está em "shares"):
+```
+pnl = stake * (exitMid - entryMid)
+retorno = stake + pnl
+```
+
+#### Exemplos Numéricos (auditoria manual)
+
+Exemplo UP (lucro):
+```
+stake = 3.00
+entryMid = 0.74
+exitMid = 0.86
+
+shares = 3.00 / 0.74 = 4.054054
+exitValue = 4.054054 * 0.86 = 3.486486
+pnl = 3.486486 - 3.00 = +0.486486
+retorno = 3.00 + 0.486486 = 3.486486
+```
+
+Exemplo DOWN (perda):
+```
+stake = 3.00
+entryMid = 0.62
+exitMid = 0.48
+
+shares = 3.00 / 0.62 = 4.838709
+exitValue = 4.838709 * 0.48 = 2.322581
+pnl = 2.322581 - 3.00 = -0.677419
+retorno = 3.00 - 0.677419 = 2.322581
+```
+
+#### Parametrização Operacional da Simulação (V1)
+
+Para evitar regressão por hardcode, os ajustes do simulador devem ser controlados por:
+
+1. **Ambiente (`SIMULATOR_*`)**
+   - Ex.: `SIMULATOR_BINANCE_TRIGGER_DELTA_USD`, `SIMULATOR_STOP_LOSS_CONFIRM_TICKS`, `SIMULATOR_STOP_LOSS_POLY_DELTA`, `SIMULATOR_SETTLEMENT_CONFIRM_TICKS`.
+2. **Conta (`AccountStrategy.extraConfig.simulator`)**
+   - Override fino por `accountId + strategyId (+ marketKey)` sem alterar código.
+
+Regras obrigatórias de proteção:
+- Liquidação precoce só bloqueia mercado após confirmação por ticks consecutivos.
+- Stop-loss com confirmação também deve respeitar persistência por ticks e filtro de reversão Binance.
+
+Contrato de métricas para cockpit/StatusBar:
+- `totalTrades` = contador cumulativo real da conta (não depender de limite visual).
+- `displayedTrades` = quantidade de linhas retornadas para tabela/paginação.
+- O frontend deve exibir os dois quando houver limitação de listagem.
+
 ### Por que Funciona
 
 O mercado de BTC 5min tem fee máxima de 1.56% (na probabilidade 50/50). Como o bot entra apenas quando a confiança é ≥ 65%, o expected value por trade é:

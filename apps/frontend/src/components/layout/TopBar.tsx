@@ -11,6 +11,9 @@ import { signOut } from 'next-auth/react';
 import { Menu, LogOut, Clock } from 'lucide-react';
 import { useBotStore } from '@/store/botStore';
 import { useSimulator } from '@/hooks/useSimulator';
+import { useMarketOrderbookStore } from '@/store/marketOrderbookStore';
+import { useSession } from 'next-auth/react';
+import { READINESS_REQUIRED_AMOUNT } from '@/lib/constants/trading';
 import {
   Select,
   SelectContent,
@@ -34,9 +37,13 @@ export const TopBar: React.FC<TopBarProps> = ({
   selectedAccountId,
   onSelectAccount,
 }) => {
+  const { data: session } = useSession();
   const [currentEtTime, setCurrentEtTime] = useState<string>('');
   const [currentUtcTime, setCurrentUtcTime] = useState<string>('');
+  const [realBalanceLabel, setRealBalanceLabel] = useState<string>('Saldo real: --');
+  const [botGateReason, setBotGateReason] = useState<string | null>(null);
   const botStatus = useBotStore((state) => state.botStatus);
+  const entriesByTokenId = useMarketOrderbookStore((state) => state.entriesByTokenId);
   const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
   const isConnected = botStatus === 'CONNECTED';
   const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
@@ -46,6 +53,37 @@ export const TopBar: React.FC<TopBarProps> = ({
     pollMs: 3000,
   });
   const simulatorEnabled = simulator.summary?.enabled === true;
+  const backendToken = session?.backendToken;
+
+  const activeOrderbookEntry = Object.values(entriesByTokenId)
+    .filter((entry) => entry.strategyId === 'btc5min' && entry.marketKey === 'btc-updown-5m' && entry.isActive)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+
+  const canEnableBot = Boolean(
+    activeOrderbookEntry &&
+      activeOrderbookEntry.isWindowReady &&
+      activeOrderbookEntry.blockedReason === null &&
+      activeOrderbookEntry.deltaBinance !== null &&
+      activeOrderbookEntry.deltaPolymarket !== null,
+  );
+
+  const isToggleDisabled = !selectedAccountId || simulator.loading || (!simulatorEnabled && !canEnableBot);
+
+  const formatUsdcBaseUnits = (value: string): string => {
+    if (!/^\d+$/.test(value)) {
+      return '--';
+    }
+
+    const amount = Number(value) / 1_000_000;
+    if (!Number.isFinite(amount)) {
+      return '--';
+    }
+
+    return `$ ${amount.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
 
   // Atualizar relógio operacional (ET) + referência UTC a cada segundo.
   useEffect(() => {
@@ -74,6 +112,76 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    if (simulatorEnabled) {
+      setBotGateReason(null);
+      return;
+    }
+
+    if (!selectedAccountId) {
+      setBotGateReason('Selecione uma conta para ligar o bot.');
+      return;
+    }
+
+    if (!activeOrderbookEntry) {
+      setBotGateReason('Aguardando janela BTC5m ativa para calcular delta.');
+      return;
+    }
+
+    if (!activeOrderbookEntry.isWindowReady || activeOrderbookEntry.blockedReason !== null) {
+      setBotGateReason('Aguardando captura de beat/delta da janela atual.');
+      return;
+    }
+
+    if (activeOrderbookEntry.deltaBinance === null || activeOrderbookEntry.deltaPolymarket === null) {
+      setBotGateReason('Delta ainda indisponivel. Aguarde sincronizacao.');
+      return;
+    }
+
+    setBotGateReason(null);
+  }, [activeOrderbookEntry, selectedAccountId, simulatorEnabled]);
+
+  useEffect(() => {
+    const fetchRealBalance = async () => {
+      if (!selectedAccountId || !backendToken) {
+        setRealBalanceLabel('Saldo real: --');
+        return;
+      }
+
+      try {
+        const response = await fetch(`${backendUrl}/accounts/${selectedAccountId}/trading-readiness`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${backendToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            side: 'BUY',
+            requiredAmount: READINESS_REQUIRED_AMOUNT,
+          }),
+        });
+
+        if (!response.ok) {
+          setRealBalanceLabel('Saldo real: --');
+          return;
+        }
+
+        const payload = (await response.json()) as { balance?: string };
+        const balance = typeof payload.balance === 'string' ? formatUsdcBaseUnits(payload.balance) : '--';
+        setRealBalanceLabel(`Saldo real: ${balance}`);
+      } catch {
+        setRealBalanceLabel('Saldo real: --');
+      }
+    };
+
+    void fetchRealBalance();
+    const timer = setInterval(() => {
+      void fetchRealBalance();
+    }, 15000);
+
+    return () => clearInterval(timer);
+  }, [backendToken, backendUrl, selectedAccountId]);
+
   return (
     <header className="h-16 bg-slate-950/95 backdrop-blur border-b border-slate-700 flex items-center justify-between px-4 sticky top-0 z-40">
       {/* Lado esquerdo: Menu hamburguer (mobile) + Logo */}
@@ -99,13 +207,13 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex items-center gap-4">
         {!isDryRun && (
           <div className="rounded border border-red-500/60 bg-red-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-red-300">
-            CAPITAL REAL
+            CAPITAL REAL (ENV)
           </div>
         )}
 
         {isDryRun && (
           <div className="rounded border border-amber-500/60 bg-amber-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-amber-300">
-            MODO SIMULADO
+            MODO SIMULADO (ENV)
           </div>
         )}
 
@@ -120,8 +228,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? 'border-rose-500/60 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
                 : 'border-cyan-500/50 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
             }`}
-            disabled={!selectedAccountId || simulator.loading}
-            title="Liga/desliga o simulador para a conta selecionada"
+            disabled={isToggleDisabled}
+            title={botGateReason ?? 'Liga/desliga o simulador para a conta selecionada'}
           >
             {simulatorEnabled ? 'Parar BOT' : 'Ligar BOT'}
           </button>
@@ -185,6 +293,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </SelectContent>
         </Select>
+
+        <div className="hidden md:flex rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300">
+          {realBalanceLabel}
+        </div>
 
         {/* Logout */}
         <button

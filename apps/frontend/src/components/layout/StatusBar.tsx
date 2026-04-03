@@ -110,14 +110,9 @@ export const StatusBar: React.FC = () => {
       const isFresh = botStatus === 'CONNECTED';
 
       const simulatorTrades = simulatorSummary?.totalTrades ?? 0;
-      const simulatorPnl = simulatorSummary?.realizedPnlUsdc ?? 0;
+      const simulatorPnl = simulatorSummary?.netPnlUsdc ?? simulatorSummary?.realizedPnlUsdc ?? 0;
       const simulatorOpen = simulatorSummary?.openPosition ? 1 : 0;
-      const simulatorWinRate =
-        simulatorSummary && simulatorSummary.sellCount > 0
-          ? Number(((simulatorSummary.trades.filter((trade) => (trade.realizedPnlUsdc ?? 0) > 0).length /
-              simulatorSummary.sellCount) *
-              100).toFixed(0))
-          : null;
+      const simulatorWinRate = simulatorSummary?.winRatePct ?? null;
 
       setMetrics([
         {

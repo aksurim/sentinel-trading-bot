@@ -38,6 +38,7 @@ export const GlobalSettings: React.FC = () => {
   const [showDryRunConfirm, setShowDryRunConfirm] = useState(false);
   const [resettingWs, setResettingWs] = useState(false);
   const [saving, setSaving] = useState(false);
+  const settingsActionsEnabled = false;
 
   const handleDryRunToggle = (newValue: boolean) => {
     if (!newValue) {
@@ -54,6 +55,10 @@ export const GlobalSettings: React.FC = () => {
   };
 
   const handleSave = async () => {
+    if (!settingsActionsEnabled) {
+      return;
+    }
+
     setSaving(true);
     try {
       // TODO: Implementar chamada API PATCH /settings
@@ -66,6 +71,10 @@ export const GlobalSettings: React.FC = () => {
   };
 
   const handleResetWs = async () => {
+    if (!settingsActionsEnabled) {
+      return;
+    }
+
     setResettingWs(true);
     try {
       // TODO: Implementar chamada API POST /websocket/reconnect
@@ -83,6 +92,12 @@ export const GlobalSettings: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-4xl">
+      <div className="bg-amber-900/30 border border-amber-700 rounded-lg p-4">
+        <p className="text-sm text-amber-200">
+          Painel em revisão operacional: ações de salvar e reconectar estão temporariamente bloqueadas até integração completa com backend.
+        </p>
+      </div>
+
       {/* Aviso de Capital Real */}
       {!config.dryRun && (
         <div className="bg-red-900/30 border border-red-700 rounded-lg p-4 flex items-start gap-3">
@@ -228,11 +243,11 @@ export const GlobalSettings: React.FC = () => {
         <div className="flex gap-2">
           <button
             onClick={handleResetWs}
-            disabled={resettingWs}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:bg-slate-600 text-slate-100 rounded font-semibold transition-colors"
+            disabled={resettingWs || !settingsActionsEnabled}
+            className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:cursor-not-allowed disabled:bg-slate-600 text-slate-100 rounded font-semibold transition-colors"
           >
             <RotateCcw size={16} className={resettingWs ? 'animate-spin' : ''} />
-            {resettingWs ? 'Reconectando...' : 'Reconectar WebSocket'}
+            {resettingWs ? 'Reconectando...' : 'Reconectar WebSocket (em revisão)'}
           </button>
         </div>
       </div>
@@ -241,11 +256,11 @@ export const GlobalSettings: React.FC = () => {
       <div className="flex gap-2">
         <button
           onClick={handleSave}
-          disabled={saving}
-          className="flex items-center gap-2 px-6 py-3 bg-green-600 hover:bg-green-700 disabled:bg-slate-600 text-white rounded font-bold transition-colors"
+          disabled={saving || !settingsActionsEnabled}
+          className="flex items-center gap-2 px-6 py-3 bg-green-600 hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-slate-600 text-white rounded font-bold transition-colors"
         >
           <CheckCircle size={18} />
-          {saving ? 'Salvando...' : 'Salvar Configurações'}
+          {saving ? 'Salvando...' : 'Salvar Configurações (em revisão)'}
         </button>
       </div>
     </div>

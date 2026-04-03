@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import {
+  SimulatorExitReason,
+  SimulatorMatchedPosition,
   SimulatorPosition,
   SimulatorState,
   SimulatorSummary,
@@ -17,7 +22,13 @@ import {
 const INITIAL_BALANCE_USDC = 50;
 
 /** Aposta máxima por operação em USDC */
-const MAX_STAKE_USDC = 1;
+const MAX_STAKE_USDC = 3;
+
+/** Simulação V1: fee/slippage opcionais e desligados por padrão */
+const SIMULATION_ENABLE_FEES = false;
+const SIMULATION_FEE_RATE_PCT = 0.0156;
+const SIMULATION_ENABLE_SLIPPAGE = false;
+const SIMULATION_SLIPPAGE_PCT = 0.001;
 
 /**
  * Gap mínimo da Binance (em dólares BTC) para disparar entrada.
@@ -93,6 +104,24 @@ const SAIDA_MIN_HOLD_MS = 2_000;
 const STOP_LOSS_POLY_DELTA = 0.05;
 
 /**
+ * Stop-loss com confirmação: evita venda por oscilação curta contrária.
+ * Só fecha quando houver persistência por N ticks e reversão mínima na Binance.
+ */
+const STOP_LOSS_CONFIRM_TICKS = 2;
+const STOP_LOSS_BINANCE_REVERSAL_DELTA_USD = 1.5;
+
+/**
+ * Liquidação precoce de mercado: MID extremo (0.98/0.02) trava operações
+ * até o próximo marketId.
+ *
+ * Exige confirmação por ticks consecutivos para reduzir falso positivo
+ * em micro-spikes de book.
+ */
+const SETTLEMENT_HIGH_MID = 0.98;
+const SETTLEMENT_LOW_MID = 0.02;
+const SETTLEMENT_CONFIRM_TICKS = 3;
+
+/**
  * Cooldown em ms após fechar posição antes de abrir outra.
  * Evita compra dupla imediatamente após uma venda.
  */
@@ -113,6 +142,7 @@ const MAX_TRADES_STORED = 500;
 
 interface OrderbookLiveEntry {
   tokenId: string;
+  outcomeSide: 'UP' | 'DOWN';
   bestBid: number;
   bestAsk: number;
   bidDepthTop5: number;
@@ -145,6 +175,11 @@ interface WindowLivePayload {
   /** true quando beat de ambas as fontes já foi capturado */
   isWindowReady: boolean;
   blockedReason: 'AGUARDANDO_NOVA_JANELA' | 'AGUARDANDO_CAPTURA_BEAT' | null;
+}
+
+interface ActivationGateResult {
+  allowed: boolean;
+  reason: string | null;
 }
 
 /**
@@ -185,11 +220,68 @@ interface AccountRuntimeState {
    */
   gapDirecao: 'UP' | 'DOWN' | null;
 
+  /** Delta Binance no momento da compra (base para confirmar reversão real). */
+  refDeltaBinanceAtEntry: number | null;
+
+  /** Contador de ticks consecutivos em condição de stop-loss. */
+  stopLossConfirmTicks: number;
+
+  /** Trava de mercado liquidado para não reentrar até o próximo marketId. */
+  settlementLockedMarketId: string | null;
+
+  /** Confirmação de liquidação precoce por persistência de ticks extremos. */
+  settlementConfirmTicks: number;
+  settlementConfirmSide: 'UP' | 'DOWN' | null;
+
   /** MarketId do último tick processado dentro da janela — detecta troca de mercado */
   lastMarketId: string | null;
 
   /** Timestamp do último fechamento de posição — controle de cooldown */
   lastCloseAtMs: number | null;
+}
+
+interface PnlComputationInput {
+  stakeUsdc: number;
+  entryPrice: number;
+  exitPrice: number;
+}
+
+interface PnlComputationResult {
+  shares: number;
+  exitValueUsdc: number;
+  grossPnlUsdc: number;
+  feesUsdc: number;
+  netPnlUsdc: number;
+}
+
+interface EarlySettlementState {
+  winningSide: 'UP' | 'DOWN';
+  upMid: number;
+  downMid: number;
+}
+
+interface SimulatorExecutionConfig {
+  initialBalanceUsdc: number;
+  maxStakeUsdc: number;
+  binanceTriggerDeltaUsd: number;
+  saidaSafetyPct: number;
+  saidaBonusPct: number;
+  janelaInicioSegundos: number;
+  janelaFimSegundos: number;
+  maxPositionHoldMs: number;
+  saidaMinHoldMs: number;
+  stopLossPolyDelta: number;
+  stopLossConfirmTicks: number;
+  stopLossBinanceReversalDeltaUsd: number;
+  settlementHighMid: number;
+  settlementLowMid: number;
+  settlementConfirmTicks: number;
+  postCloseCooldownMs: number;
+}
+
+interface CachedSimulatorConfig {
+  config: SimulatorExecutionConfig;
+  cachedAt: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -201,44 +293,86 @@ export class SimulatorService {
   private readonly logger = new Logger(SimulatorService.name);
 
   private readonly runtimeByAccount = new Map<string, AccountRuntimeState>();
+  private readonly configByAccount = new Map<string, CachedSimulatorConfig>();
 
-  constructor(private readonly redisService: RedisService) {}
+  private static readonly CONFIG_CACHE_TTL_MS = 10_000;
+
+  constructor(
+    private readonly redisService: RedisService,
+    private readonly configService: ConfigService,
+    private readonly prismaService: PrismaService,
+  ) {}
 
   // ───────────────────────────── API pública ────────────────────────────────
 
   async getSummary(accountId: string, limit = 50): Promise<SimulatorSummary> {
+    const config = await this.getExecutionConfig(accountId);
     const state = await this.getOrCreateState(accountId);
-    const trades = await this.getTrades(accountId, limit);
+    const allTrades = await this.getTrades(accountId, MAX_TRADES_STORED);
+    const normalizedLimit = Math.max(1, Math.min(limit, MAX_TRADES_STORED));
+    const trades = allTrades.slice(0, normalizedLimit);
+    const orderedTrades = [...allTrades].sort((a, b) => a.createdAt - b.createdAt);
 
-    let buyCount = 0;
-    let sellCount = 0;
-    let realizedPnlUsdc = 0;
+    let buyCountFromTrades = 0;
+    let sellCountFromTrades = 0;
 
-    for (const trade of trades) {
-      if (trade.side === 'BUY') buyCount += 1;
-      if (trade.side === 'SELL') sellCount += 1;
-      if (typeof trade.realizedPnlUsdc === 'number') {
-        realizedPnlUsdc += trade.realizedPnlUsdc;
-      }
+    for (const trade of allTrades) {
+      if (trade.side === 'BUY') buyCountFromTrades += 1;
+      if (trade.side === 'SELL') sellCountFromTrades += 1;
     }
+
+    const hasStateCounters =
+      state.totalTradesCount > 0 || state.buyTradesCount > 0 || state.sellTradesCount > 0;
+    const buyCount = hasStateCounters ? state.buyTradesCount : buyCountFromTrades;
+    const sellCount = hasStateCounters ? state.sellTradesCount : sellCountFromTrades;
+    const totalTradesCount = hasStateCounters ? state.totalTradesCount : allTrades.length;
+
+    const matchedPositions = this.matchClosedPositions(orderedTrades);
+    const grossPnlUsdc = matchedPositions.reduce((sum, position) => sum + position.grossPnlUsdc, 0);
+    const feesUsdc = matchedPositions.reduce((sum, position) => sum + position.feesUsdc, 0);
+    const netPnlUsdc = matchedPositions.reduce((sum, position) => sum + position.netPnlUsdc, 0);
+    const winningPositions = matchedPositions.filter((position) => position.netPnlUsdc > 0).length;
+    const losingPositions = matchedPositions.filter((position) => position.netPnlUsdc <= 0).length;
+    const totalClosedPositions = matchedPositions.length;
+    const winRatePct = totalClosedPositions > 0
+      ? Number(((winningPositions / totalClosedPositions) * 100).toFixed(2))
+      : 0;
 
     return {
       accountId,
       enabled: state.enabled,
       initialBalanceUsdc: state.initialBalanceUsdc,
-      maxStakeUsdc: state.maxStakeUsdc,
+      maxStakeUsdc: config.maxStakeUsdc,
       balanceUsdc: state.balanceUsdc,
       openPosition: state.openPosition,
-      totalTrades: trades.length,
+      totalTrades: totalTradesCount,
+      displayedTrades: trades.length,
       buyCount,
       sellCount,
-      realizedPnlUsdc,
+      totalClosedPositions,
+      winningPositions,
+      losingPositions,
+      winRatePct,
+      grossPnlUsdc: Number(grossPnlUsdc.toFixed(6)),
+      feesUsdc: Number(feesUsdc.toFixed(6)),
+      netPnlUsdc: Number(netPnlUsdc.toFixed(6)),
+      realizedPnlUsdc: Number(netPnlUsdc.toFixed(6)),
+      matchedPositions: [...matchedPositions].sort((a, b) => b.sellAt - a.sellAt),
       trades,
     };
   }
 
   async setEnabled(accountId: string, enabled: boolean): Promise<SimulatorState> {
     const state = await this.getOrCreateState(accountId);
+
+    if (enabled) {
+      const gate = await this.validateActivationGate();
+      if (!gate.allowed) {
+        this.logger.warn(`[Simulator] ativacao bloqueada para conta ${accountId}: ${gate.reason ?? 'gate nao atendido'}.`);
+        return state;
+      }
+    }
+
     const nextState: SimulatorState = { ...state, enabled, updatedAt: Date.now() };
     await this.saveState(nextState);
 
@@ -255,8 +389,57 @@ export class SimulatorService {
     return nextState;
   }
 
+  async validateActivationGate(): Promise<ActivationGateResult> {
+    const windowRaw = await this.redisService.get('btc5m:window:live');
+    const window = this.parseWindowLive(windowRaw);
+
+    if (!window) {
+      return {
+        allowed: false,
+        reason: 'Janela BTC5m indisponivel. Aguarde sincronizacao do mercado.',
+      };
+    }
+
+    if (!window.isWindowReady) {
+      return {
+        allowed: false,
+        reason: 'Delta ainda nao calculado. Aguarde captura de beat da janela atual.',
+      };
+    }
+
+    if (window.blockedReason === 'AGUARDANDO_NOVA_JANELA') {
+      return {
+        allowed: false,
+        reason: 'Aguardando abertura da proxima janela BTC5m.',
+      };
+    }
+
+    if (window.blockedReason === 'AGUARDANDO_CAPTURA_BEAT') {
+      return {
+        allowed: false,
+        reason: 'Aguardando captura de beat para iniciar calculo de delta.',
+      };
+    }
+
+    if (window.deltaBinance === null) {
+      return {
+        allowed: false,
+        reason: 'Delta Binance indisponivel. Aguarde sincronizacao.',
+      };
+    }
+
+    if (window.deltaPolymarket === null) {
+      return {
+        allowed: false,
+        reason: 'Delta Polymarket indisponivel. Aguarde sincronizacao.',
+      };
+    }
+
+    return { allowed: true, reason: null };
+  }
+
   async reset(accountId: string): Promise<SimulatorState> {
-    const nextState = this.buildDefaultState(accountId);
+    const nextState = await this.buildDefaultState(accountId);
     await this.saveState(nextState);
     await this.redisService.set(this.tradesKey(accountId), JSON.stringify([]), 24 * 60 * 60);
     await this.removeActiveAccount(accountId);
@@ -283,6 +466,7 @@ export class SimulatorService {
   }
 
   private async processTick(accountId: string): Promise<void> {
+    const config = await this.getExecutionConfig(accountId);
     const state = await this.getOrCreateState(accountId);
     if (!state.enabled) return;
 
@@ -317,8 +501,8 @@ export class SimulatorService {
 
     // Janela de ENTRADA — posições abertas continuam ativas fora dela
     const inEntryWindow =
-      secondsRemaining <= JANELA_INICIO_SEGUNDOS &&
-      secondsRemaining >= JANELA_FIM_SEGUNDOS;
+      secondsRemaining <= config.janelaInicioSegundos &&
+      secondsRemaining >= config.janelaFimSegundos;
 
     const runtime = this.getOrCreateRuntime(accountId);
 
@@ -333,13 +517,50 @@ export class SimulatorService {
         const stateAfterClose = await this.getOrCreateState(accountId);
         this.resetRuntime(runtime, window.marketId);
         if (inEntryWindow) {
-          await this.tryOpenPosition(stateAfterClose, orderbook, window, accountId, now);
+          await this.tryOpenPosition(stateAfterClose, orderbook, window, accountId, now, config);
         }
         return;
       }
       this.resetRuntime(runtime, window.marketId);
     } else if (runtime.lastMarketId === null) {
       runtime.lastMarketId = window.marketId;
+    }
+
+    const settlement = this.detectEarlySettlement(orderbook, config);
+    if (settlement !== null && runtime.settlementLockedMarketId !== window.marketId) {
+      if (runtime.settlementConfirmSide === settlement.winningSide) {
+        runtime.settlementConfirmTicks += 1;
+      } else {
+        runtime.settlementConfirmSide = settlement.winningSide;
+        runtime.settlementConfirmTicks = 1;
+      }
+
+      if (runtime.settlementConfirmTicks >= config.settlementConfirmTicks) {
+        runtime.settlementLockedMarketId = window.marketId;
+        this.logger.warn(
+          `[Simulator:${accountId}] Mercado liquidado precocemente confirmado ` +
+          `(${runtime.settlementConfirmTicks}/${config.settlementConfirmTicks} ticks) ` +
+          `(UP=${(settlement.upMid * 100).toFixed(2)}c | DOWN=${(settlement.downMid * 100).toFixed(2)}c | vencedor=${settlement.winningSide}). ` +
+          `Operacao bloqueada ate o proximo mercado.`,
+        );
+      } else {
+        this.logger.debug(
+          `[Simulator:${accountId}] Settlement em confirmacao ` +
+          `(${runtime.settlementConfirmTicks}/${config.settlementConfirmTicks}) ` +
+          `vencedor=${settlement.winningSide}.`,
+        );
+      }
+    } else if (settlement === null) {
+      runtime.settlementConfirmTicks = 0;
+      runtime.settlementConfirmSide = null;
+    }
+
+    if (runtime.settlementLockedMarketId === window.marketId) {
+      if (state.openPosition !== null) {
+        await this.closePosition(state, orderbook, 'SETTLEMENT_PRECOCE');
+      }
+
+      return;
     }
 
     // ── Fora da janela de entrada sem posição ────────────────────────────────
@@ -354,13 +575,13 @@ export class SimulatorService {
     // ── Roteamento principal ─────────────────────────────────────────────────
     if (state.openPosition !== null) {
       // Com posição aberta: gerenciar saída (exclusivamente via Polymarket)
-      await this.tryClosePosition(state, orderbook, window, accountId, now);
+      await this.tryClosePosition(state, orderbook, window, accountId, now, config);
     } else if (inEntryWindow) {
       // Sem posição e dentro da janela: analisar gap Binance para entrada
-      await this.tryOpenPosition(state, orderbook, window, accountId, now);
+      await this.tryOpenPosition(state, orderbook, window, accountId, now, config);
     } else {
       // Fora da janela com posição aberta (caso de borda) — gerenciar saída
-      await this.tryClosePosition(state, orderbook, window, accountId, now);
+      await this.tryClosePosition(state, orderbook, window, accountId, now, config);
     }
   }
 
@@ -386,19 +607,18 @@ export class SimulatorService {
     window: WindowLivePayload,
     accountId: string,
     now: number,
+    config: SimulatorExecutionConfig,
   ): Promise<void> {
     const runtime = this.getOrCreateRuntime(accountId);
 
-    // ── Cooldown pós-fechamento ──────────────────────────────────────────────
-    if (runtime.lastCloseAtMs !== null && now - runtime.lastCloseAtMs < POST_CLOSE_COOLDOWN_MS) {
+    if (runtime.lastCloseAtMs !== null && now - runtime.lastCloseAtMs < config.postCloseCooldownMs) {
       this.logger.debug(
-        `[Simulator:${accountId}] Cooldown pós-fechamento ativo (${Math.round((now - runtime.lastCloseAtMs) / 1000)}s/${POST_CLOSE_COOLDOWN_MS / 1000}s).`,
+        `[Simulator:${accountId}] Cooldown pós-fechamento ativo (${Math.round((now - runtime.lastCloseAtMs) / 1000)}s/${config.postCloseCooldownMs / 1000}s).`,
       );
       return;
     }
 
-    // ── Verificar saldo ──────────────────────────────────────────────────────
-    const stake = Math.min(state.maxStakeUsdc, state.balanceUsdc);
+    const stake = Math.min(config.maxStakeUsdc, state.balanceUsdc);
     if (stake < 0.25) {
       this.logger.debug(`[Simulator:${accountId}] Saldo insuficiente: $${state.balanceUsdc.toFixed(4)}.`);
       return;
@@ -427,14 +647,10 @@ export class SimulatorService {
     this.logger.debug(
       `[Simulator:${accountId}] Gap Binance: ${gap >= 0 ? '+' : ''}${gap.toFixed(2)} ` +
       `(atual=${currentDeltaBinance.toFixed(2)} | ref=${runtime.refDeltaBinance.toFixed(2)}) ` +
-      `| gatilho=$${BINANCE_TRIGGER_DELTA_USD}`,
+      `| gatilho=$${config.binanceTriggerDeltaUsd}`,
     );
 
-    // ── Passo 3: Gap insuficiente — deslizar janela de referência ───────────
-    // Descarta o delta_bnc_1 antigo e salva o atual como nova referência.
-    // Isso garante que o sistema captura o próximo impulso a partir do patamar atual,
-    // sem ficar preso esperando o delta total recuar abaixo do gatilho.
-    if (absGap < BINANCE_TRIGGER_DELTA_USD) {
+    if (absGap < config.binanceTriggerDeltaUsd) {
       runtime.refDeltaBinance = currentDeltaBinance;
       return;
     }
@@ -453,13 +669,18 @@ export class SimulatorService {
       return;
     }
 
+    const selectedByOutcome = orderbook.entries.find((entry) => entry.outcomeSide === direction);
     const sorted = [...orderbook.entries].sort((a, b) => a.midpoint - b.midpoint);
-
-    // UP → token YES (maior midpoint = maior probabilidade de BTC subir)
-    // DOWN → token NO (menor midpoint = maior probabilidade de BTC cair)
-    const selected = sorted.length === 1
+    const fallbackSelected = sorted.length === 1
       ? sorted[0]
       : direction === 'UP' ? sorted[sorted.length - 1] : sorted[0];
+    const selected = selectedByOutcome ?? fallbackSelected;
+
+    if (!selectedByOutcome) {
+      this.logger.warn(
+        `[Simulator:${accountId}] Sem mapeamento outcomeSide no orderbook. Aplicando fallback por midpoint para ${direction}.`,
+      );
+    }
 
     if (direction === 'UP' && selected.midpoint < 0.45) {
       this.logger.warn(
@@ -485,7 +706,8 @@ export class SimulatorService {
       return;
     }
 
-    const price = selected.bestAsk;
+    // V1: entrada por MID para consistência auditável (UP/DOWN)
+    const price = this.applySlippage(selected.midpoint, 'BUY');
     const desiredQty = stake / price;
     const quantity = Math.min(desiredQty, selected.askDepthTop5);
     if (!Number.isFinite(quantity) || quantity <= 0) return;
@@ -493,12 +715,13 @@ export class SimulatorService {
     const actualStake = quantity * price;
 
     const nextPosition: SimulatorPosition = {
+      positionId: randomUUID(),
       marketId: orderbook.marketId,
       tokenId: selected.tokenId,
       outcomeSide: direction,
       entryPrice: price,
       stakeUsdc: actualStake,
-      quantity,
+      shares: quantity,
       openedAt: now,
     };
 
@@ -506,21 +729,32 @@ export class SimulatorService {
       ...state,
       balanceUsdc: Number((state.balanceUsdc - actualStake).toFixed(6)),
       openPosition: nextPosition,
+      totalTradesCount: state.totalTradesCount + 1,
+      buyTradesCount: state.buyTradesCount + 1,
       updatedAt: now,
     };
 
     const buyTrade: SimulatorTrade = {
       id: randomUUID(),
+      positionId: nextPosition.positionId,
       accountId: state.accountId,
       side: 'BUY',
       outcomeSide: direction,
       marketId: orderbook.marketId,
       tokenId: selected.tokenId,
+      entryPrice: price,
+      exitPrice: null,
       stakeUsdc: actualStake,
+      shares: quantity,
+      grossPnlUsdc: null,
+      feesUsdc: null,
+      netPnlUsdc: null,
+      exitReason: null,
+      balanceBeforeUsdc: state.balanceUsdc,
+      balanceAfterUsdc: nextState.balanceUsdc,
       price,
       quantity,
       realizedPnlUsdc: null,
-      balanceAfterUsdc: nextState.balanceUsdc,
       createdAt: now,
     };
 
@@ -529,8 +763,10 @@ export class SimulatorService {
     // - gap que disparou como alvo de acompanhamento
     // - direção para alinhar o movimento da Polymarket
     runtime.refDeltaPolyAtEntry = window.deltaPolymarket;
+    runtime.refDeltaBinanceAtEntry = currentDeltaBinance;
     runtime.gapAlvo = absGap;
     runtime.gapDirecao = direction;
+    runtime.stopLossConfirmTicks = 0;
     // Zerar refDeltaBinance — não analisa Binance enquanto tiver posição
     runtime.refDeltaBinance = null;
 
@@ -539,9 +775,9 @@ export class SimulatorService {
 
     this.logger.log(
       `[Simulator:${accountId}] BUY ${direction} | ` +
-      `token=${selected.tokenId.slice(0, 8)}... | ` +
-      `price=$${price.toFixed(4)} | stake=$${actualStake.toFixed(4)} | ` +
-      `qty=${quantity.toFixed(4)} | midpoint=${selected.midpoint.toFixed(4)} | ` +
+      `stake=$${actualStake.toFixed(4)} | entryMid=$${price.toFixed(4)} | ` +
+      `shares=${quantity.toFixed(6)} | saldoAntes=$${state.balanceUsdc.toFixed(4)} | ` +
+      `saldoDepois=$${nextState.balanceUsdc.toFixed(4)} | ` +
       `gapAlvo=$${absGap.toFixed(2)} | deltaPolyRef=${(window.deltaPolymarket ?? 0).toFixed(4)}`,
     );
   }
@@ -569,6 +805,7 @@ export class SimulatorService {
     window: WindowLivePayload,
     accountId: string,
     now: number,
+    config: SimulatorExecutionConfig,
   ): Promise<void> {
     const position = state.openPosition;
     if (!position) return;
@@ -577,18 +814,18 @@ export class SimulatorService {
     const positionAgeMs = now - position.openedAt;
 
     // ── Condição 1: Timeout de proteção ─────────────────────────────────────
-    if (positionAgeMs >= MAX_POSITION_HOLD_MS) {
+    if (positionAgeMs >= config.maxPositionHoldMs) {
       this.logger.warn(
-        `[Simulator:${accountId}] ⏱️ Timeout de ${MAX_POSITION_HOLD_MS / 1000}s atingido — fechando posição ${position.outcomeSide}.`,
+        `[Simulator:${accountId}] ⏱️ Timeout de ${config.maxPositionHoldMs / 1000}s atingido — fechando posição ${position.outcomeSide}.`,
       );
       await this.closePosition(state, orderbook, 'TIMEOUT_PROTECAO');
       return;
     }
 
     // ── Aguardar tempo mínimo de manutenção ──────────────────────────────────
-    if (positionAgeMs < SAIDA_MIN_HOLD_MS) {
+    if (positionAgeMs < config.saidaMinHoldMs) {
       this.logger.debug(
-        `[Simulator:${accountId}] Posição com ${positionAgeMs}ms — aguardando mínimo de ${SAIDA_MIN_HOLD_MS}ms.`,
+        `[Simulator:${accountId}] Posição com ${positionAgeMs}ms — aguardando mínimo de ${config.saidaMinHoldMs}ms.`,
       );
       return;
     }
@@ -597,7 +834,7 @@ export class SimulatorService {
     const liveEntry = orderbook.entries.find((e) => e.tokenId === position.tokenId);
     if (!liveEntry) {
       this.logger.debug(
-        `[Simulator:${accountId}] Token não encontrado no orderbook — aguardando (${Math.round(positionAgeMs / 1000)}s/${MAX_POSITION_HOLD_MS / 1000}s).`,
+        `[Simulator:${accountId}] Token não encontrado no orderbook — aguardando (${Math.round(positionAgeMs / 1000)}s/${config.maxPositionHoldMs / 1000}s).`,
       );
       return;
     }
@@ -605,7 +842,9 @@ export class SimulatorService {
     // ── Calcular movimento da Polymarket desde a entrada ─────────────────────
     const currentDeltaPoly = window.deltaPolymarket;
     const refDeltaPoly = runtime.refDeltaPolyAtEntry;
-    const gapAlvo = runtime.gapAlvo ?? BINANCE_TRIGGER_DELTA_USD;
+    const currentDeltaBinance = window.deltaBinance;
+    const refDeltaBinanceAtEntry = runtime.refDeltaBinanceAtEntry;
+    const gapAlvo = runtime.gapAlvo ?? config.binanceTriggerDeltaUsd;
     const gapDirecao = runtime.gapDirecao ?? position.outcomeSide;
 
     let alignedPolyMove: number;
@@ -634,7 +873,32 @@ export class SimulatorService {
     );
 
     // ── Condição 2: Stop-loss — Polymarket moveu contra a posição ────────────
-    if (alignedPolyMove <= -STOP_LOSS_POLY_DELTA) {
+    if (alignedPolyMove <= -config.stopLossPolyDelta) {
+      const binanceAlignedMove =
+        currentDeltaBinance !== null && refDeltaBinanceAtEntry !== null
+          ? (gapDirecao === 'UP'
+            ? currentDeltaBinance - refDeltaBinanceAtEntry
+            : -(currentDeltaBinance - refDeltaBinanceAtEntry))
+          : null;
+
+      // Se Binance ainda sustenta a direção, trata como ruído curto da Poly.
+      if (binanceAlignedMove !== null && binanceAlignedMove > -config.stopLossBinanceReversalDeltaUsd) {
+        runtime.stopLossConfirmTicks = 0;
+        this.logger.debug(
+          `[Simulator:${accountId}] Stop-loss pendente ignorado: Poly contra (${alignedPolyMove.toFixed(4)}), ` +
+          `mas Binance ainda favoravel (${binanceAlignedMove >= 0 ? '+' : ''}${binanceAlignedMove.toFixed(2)}).`,
+        );
+        return;
+      }
+
+      runtime.stopLossConfirmTicks += 1;
+      if (runtime.stopLossConfirmTicks < config.stopLossConfirmTicks) {
+        this.logger.debug(
+          `[Simulator:${accountId}] Stop-loss em confirmacao (${runtime.stopLossConfirmTicks}/${config.stopLossConfirmTicks}).`,
+        );
+        return;
+      }
+
       this.logger.warn(
         `[Simulator:${accountId}] ⛔ STOP-LOSS: Polymarket moveu ${alignedPolyMove.toFixed(4)} contra ${position.outcomeSide}. Fechando.`,
       );
@@ -642,12 +906,14 @@ export class SimulatorService {
       return;
     }
 
+    runtime.stopLossConfirmTicks = 0;
+
     // ── Condições de saída por lucro ─────────────────────────────────────────
     if (alignedPolyMove > 0 && gapAlvo > 0) {
       const trackingPct = alignedPolyMove / gapAlvo;
 
       // Condição 3: Saída bônus — Polymarket acompanhou 100%+ do gap
-      if (trackingPct >= SAIDA_BONUS_PCT) {
+      if (trackingPct >= config.saidaBonusPct) {
         this.logger.log(
           `[Simulator:${accountId}] 💰 SAÍDA BÔNUS: Polymarket acompanhou ${(trackingPct * 100).toFixed(1)}% do gap Binance.`,
         );
@@ -656,9 +922,9 @@ export class SimulatorService {
       }
 
       // Condição 4: Saída segura — Polymarket acompanhou SAIDA_SAFETY_PCT
-      if (trackingPct >= SAIDA_SAFETY_PCT) {
+      if (trackingPct >= config.saidaSafetyPct) {
         this.logger.log(
-          `[Simulator:${accountId}] 🟢 SAÍDA SEGURA: Polymarket acompanhou ${(trackingPct * 100).toFixed(1)}% do gap Binance (>=${(SAIDA_SAFETY_PCT * 100).toFixed(0)}%).`,
+          `[Simulator:${accountId}] 🟢 SAÍDA SEGURA: Polymarket acompanhou ${(trackingPct * 100).toFixed(1)}% do gap Binance (>=${(config.saidaSafetyPct * 100).toFixed(0)}%).`,
         );
         await this.closePosition(state, orderbook, 'SAIDA_SEGURA');
         return;
@@ -669,7 +935,7 @@ export class SimulatorService {
     this.logger.debug(
       `[Simulator:${accountId}] Mantendo posição ${position.outcomeSide} | ` +
       `tracking=${gapAlvo > 0 ? ((alignedPolyMove / gapAlvo) * 100).toFixed(1) + '%' : 'n/a'} | ` +
-      `alvo>=${(SAIDA_SAFETY_PCT * 100).toFixed(0)}%`,
+      `alvo>=${(config.saidaSafetyPct * 100).toFixed(0)}%`,
     );
   }
 
@@ -688,41 +954,56 @@ export class SimulatorService {
 
     const liveEntry = orderbook.entries.find((e) => e.tokenId === position.tokenId);
 
-    // Preço de saída: bestBid (o que o mercado paga por nós)
+    // V1: saída por MID para consistência auditável (UP/DOWN)
     // Fallback conservador se token não encontrado no orderbook
-    const rawExitPrice = liveEntry?.bestBid ?? position.entryPrice * 0.97;
-    const safeExitPrice = Number.isFinite(rawExitPrice) && rawExitPrice > 0
-      ? rawExitPrice
+    const rawExitPrice = liveEntry?.midpoint ?? position.entryPrice * 0.97;
+    const slippageAdjustedExitPrice = this.applySlippage(rawExitPrice, 'SELL');
+    const safeExitPrice = Number.isFinite(slippageAdjustedExitPrice) && slippageAdjustedExitPrice > 0
+      ? slippageAdjustedExitPrice
       : position.entryPrice * 0.97;
 
     // Respeitar liquidez disponível no bid
-    const maxSellable = liveEntry?.bidDepthTop5 ?? position.quantity;
-    const soldQuantity = Math.min(position.quantity, maxSellable);
-
-    const costBasis = soldQuantity * position.entryPrice;
-    const proceeds = soldQuantity * safeExitPrice;
-    const pnl = proceeds - costBasis;
-    const nextBalance = Number((state.balanceUsdc + proceeds).toFixed(6));
+    const maxSellable = liveEntry?.bidDepthTop5 ?? position.shares;
+    const soldShares = Math.min(position.shares, maxSellable);
+    const proportionalStakeUsdc = soldShares * position.entryPrice;
+    const pnlComputation = this.computePnlFromContract({
+      stakeUsdc: proportionalStakeUsdc,
+      entryPrice: position.entryPrice,
+      exitPrice: safeExitPrice,
+    });
+    const nextBalance = Number((state.balanceUsdc + pnlComputation.exitValueUsdc - pnlComputation.feesUsdc).toFixed(6));
+    const exitReason = this.mapExitReason(closeReason);
 
     const nextState: SimulatorState = {
       ...state,
       balanceUsdc: nextBalance,
       openPosition: null,
+      totalTradesCount: state.totalTradesCount + 1,
+      sellTradesCount: state.sellTradesCount + 1,
       updatedAt: Date.now(),
     };
 
     const sellTrade: SimulatorTrade = {
       id: randomUUID(),
+      positionId: position.positionId,
       accountId: state.accountId,
       side: 'SELL',
       outcomeSide: position.outcomeSide,
       marketId: position.marketId,
       tokenId: position.tokenId,
-      stakeUsdc: costBasis,
-      price: safeExitPrice,
-      quantity: soldQuantity,
-      realizedPnlUsdc: Number(pnl.toFixed(6)),
+      entryPrice: position.entryPrice,
+      exitPrice: safeExitPrice,
+      stakeUsdc: proportionalStakeUsdc,
+      shares: pnlComputation.shares,
+      grossPnlUsdc: Number(pnlComputation.grossPnlUsdc.toFixed(6)),
+      feesUsdc: Number(pnlComputation.feesUsdc.toFixed(6)),
+      netPnlUsdc: Number(pnlComputation.netPnlUsdc.toFixed(6)),
+      exitReason,
+      balanceBeforeUsdc: state.balanceUsdc,
       balanceAfterUsdc: nextBalance,
+      price: safeExitPrice,
+      quantity: soldShares,
+      realizedPnlUsdc: Number(pnlComputation.netPnlUsdc.toFixed(6)),
       createdAt: Date.now(),
     };
 
@@ -731,17 +1012,24 @@ export class SimulatorService {
     runtime.lastCloseAtMs = Date.now();
     runtime.refDeltaBinance = null;       // próximo tick de entrada começa do zero
     runtime.refDeltaPolyAtEntry = null;   // limpar referência de saída
+    runtime.refDeltaBinanceAtEntry = null;
     runtime.gapAlvo = null;
     runtime.gapDirecao = null;
+    runtime.stopLossConfirmTicks = 0;
 
     await this.saveState(nextState);
     await this.appendTrade(state.accountId, sellTrade);
 
-    const pnlStr = pnl >= 0 ? `+$${pnl.toFixed(4)}` : `-$${Math.abs(pnl).toFixed(4)}`;
+    const pnlStr = pnlComputation.netPnlUsdc >= 0
+      ? `+$${pnlComputation.netPnlUsdc.toFixed(4)}`
+      : `-$${Math.abs(pnlComputation.netPnlUsdc).toFixed(4)}`;
+    const retornoUsdc = pnlComputation.exitValueUsdc - pnlComputation.feesUsdc;
     this.logger.log(
       `[Simulator:${state.accountId}] SELL (${closeReason}) | ` +
-      `${position.outcomeSide} | exitPrice=$${safeExitPrice.toFixed(4)} | ` +
-      `pnl=${pnlStr} | saldo=$${nextBalance.toFixed(4)}`,
+      `${position.outcomeSide} | stake=$${proportionalStakeUsdc.toFixed(4)} | ` +
+      `entryMid=$${position.entryPrice.toFixed(4)} | exitMid=$${safeExitPrice.toFixed(4)} | ` +
+      `pnl=${pnlStr} | retorno=$${retornoUsdc.toFixed(4)} | ` +
+      `saldoAntes=$${state.balanceUsdc.toFixed(4)} | saldoDepois=$${nextBalance.toFixed(4)}`,
     );
   }
 
@@ -751,8 +1039,13 @@ export class SimulatorService {
     return {
       refDeltaBinance: null,
       refDeltaPolyAtEntry: null,
+      refDeltaBinanceAtEntry: null,
       gapAlvo: null,
       gapDirecao: null,
+      stopLossConfirmTicks: 0,
+      settlementLockedMarketId: null,
+      settlementConfirmTicks: 0,
+      settlementConfirmSide: null,
       lastMarketId: null,
       lastCloseAtMs: null,
     };
@@ -761,10 +1054,58 @@ export class SimulatorService {
   private resetRuntime(runtime: AccountRuntimeState, newMarketId: string): void {
     runtime.refDeltaBinance = null;
     runtime.refDeltaPolyAtEntry = null;
+    runtime.refDeltaBinanceAtEntry = null;
     runtime.gapAlvo = null;
     runtime.gapDirecao = null;
+    runtime.stopLossConfirmTicks = 0;
+    runtime.settlementLockedMarketId = null;
+    runtime.settlementConfirmTicks = 0;
+    runtime.settlementConfirmSide = null;
     runtime.lastMarketId = newMarketId;
     // lastCloseAtMs preservado — cooldown continua válido após troca de mercado
+  }
+
+  private detectEarlySettlement(
+    orderbook: OrderbookLivePayload,
+    config: SimulatorExecutionConfig,
+  ): EarlySettlementState | null {
+    const upEntry = orderbook.entries.find((entry) => entry.outcomeSide === 'UP');
+    const downEntry = orderbook.entries.find((entry) => entry.outcomeSide === 'DOWN');
+    if (!upEntry || !downEntry) {
+      return null;
+    }
+
+    const upMid = this.normalizeProbability(upEntry.midpoint);
+    const downMid = this.normalizeProbability(downEntry.midpoint);
+    if (upMid === null || downMid === null) {
+      return null;
+    }
+
+    if (upMid >= config.settlementHighMid && downMid <= config.settlementLowMid) {
+      return { winningSide: 'UP', upMid, downMid };
+    }
+
+    if (downMid >= config.settlementHighMid && upMid <= config.settlementLowMid) {
+      return { winningSide: 'DOWN', upMid, downMid };
+    }
+
+    return null;
+  }
+
+  private normalizeProbability(value: number): number | null {
+    if (!Number.isFinite(value) || value < 0) {
+      return null;
+    }
+
+    if (value <= 1) {
+      return value;
+    }
+
+    if (value <= 100) {
+      return value / 100;
+    }
+
+    return null;
   }
 
   private getOrCreateRuntime(accountId: string): AccountRuntimeState {
@@ -781,15 +1122,68 @@ export class SimulatorService {
     if (!raw) return [];
 
     try {
-      const parsed = JSON.parse(raw) as SimulatorTrade[];
+      const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return [];
 
       const normalized = parsed
-        .filter((t) => t && typeof t.id === 'string')
-        .map((t) => ({
-          ...t,
-          outcomeSide: (t.outcomeSide === 'DOWN' ? 'DOWN' : 'UP') as 'UP' | 'DOWN',
-        }));
+        .filter((t) => t !== null && typeof t === 'object')
+        .map((t) => {
+          const rawTrade = t as Record<string, unknown>;
+          const legacyPrice = this.toFiniteNumber(rawTrade.price) ?? 0;
+          const entryPrice = this.toFiniteNumber(rawTrade.entryPrice) ?? legacyPrice;
+          const exitPrice = this.toFiniteNumber(rawTrade.exitPrice)
+            ?? (rawTrade.side === 'SELL' && legacyPrice > 0 ? legacyPrice : null);
+          const stakeUsdc = this.toFiniteNumber(rawTrade.stakeUsdc) ?? 0;
+          const shares = this.toFiniteNumber(rawTrade.shares)
+            ?? this.toFiniteNumber(rawTrade.quantity)
+            ?? (entryPrice > 0 ? stakeUsdc / entryPrice : 0);
+          const legacyPnl = this.toFiniteNumber(rawTrade.realizedPnlUsdc);
+          const netPnlUsdc = this.toFiniteNumber(rawTrade.netPnlUsdc) ?? legacyPnl;
+          const grossPnlUsdc = this.toFiniteNumber(rawTrade.grossPnlUsdc) ?? netPnlUsdc;
+          const feesUsdc = this.toFiniteNumber(rawTrade.feesUsdc)
+            ?? (typeof grossPnlUsdc === 'number' && typeof netPnlUsdc === 'number'
+              ? grossPnlUsdc - netPnlUsdc
+              : 0);
+
+          return {
+            id: String(rawTrade.id),
+            positionId: typeof rawTrade.positionId === 'string'
+              ? String(rawTrade.positionId)
+              : `legacy:${String(rawTrade.id)}`,
+            accountId: typeof rawTrade.accountId === 'string'
+              ? String(rawTrade.accountId)
+              : accountId,
+            side: rawTrade.side === 'SELL' ? 'SELL' : 'BUY',
+            outcomeSide: rawTrade.outcomeSide === 'DOWN' ? 'DOWN' : 'UP',
+            marketId: typeof rawTrade.marketId === 'string'
+              ? String(rawTrade.marketId)
+              : '',
+            tokenId: typeof rawTrade.tokenId === 'string'
+              ? String(rawTrade.tokenId)
+              : '',
+            entryPrice,
+            exitPrice,
+            stakeUsdc,
+            shares,
+            grossPnlUsdc,
+            feesUsdc,
+            netPnlUsdc,
+            exitReason: rawTrade.exitReason === 'TP' ||
+              rawTrade.exitReason === 'SL' ||
+              rawTrade.exitReason === 'TIMEOUT' ||
+              rawTrade.exitReason === 'MANUAL'
+              ? rawTrade.exitReason as SimulatorExitReason
+              : null,
+            balanceBeforeUsdc: this.toFiniteNumber(rawTrade.balanceBeforeUsdc)
+              ?? this.toFiniteNumber(rawTrade.balanceAfterUsdc)
+              ?? 0,
+            balanceAfterUsdc: this.toFiniteNumber(rawTrade.balanceAfterUsdc) ?? 0,
+            price: legacyPrice,
+            quantity: this.toFiniteNumber(rawTrade.quantity) ?? shares,
+            realizedPnlUsdc: legacyPnl,
+            createdAt: this.toFiniteNumber(rawTrade.createdAt) ?? Date.now(),
+          } satisfies SimulatorTrade;
+        });
 
       return normalized.slice(-Math.max(1, Math.min(limit, MAX_TRADES_STORED))).reverse();
     } catch {
@@ -819,61 +1213,204 @@ export class SimulatorService {
   }
 
   private async getOrCreateState(accountId: string): Promise<SimulatorState> {
+    const config = await this.getExecutionConfig(accountId);
     const raw = await this.redisService.get(this.stateKey(accountId));
     if (!raw) {
-      const created = this.buildDefaultState(accountId);
+      const created = await this.buildDefaultState(accountId);
       await this.saveState(created);
       return created;
     }
 
     try {
-      const parsed = JSON.parse(raw) as SimulatorState;
-      if (!parsed || typeof parsed.accountId !== 'string') {
-        const recreated = this.buildDefaultState(accountId);
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object') {
+        const recreated = await this.buildDefaultState(accountId);
         await this.saveState(recreated);
         return recreated;
       }
 
+      const rawState = parsed as Record<string, unknown>;
+      const openPositionRaw =
+        rawState.openPosition && typeof rawState.openPosition === 'object'
+          ? (rawState.openPosition as Record<string, unknown>)
+          : null;
+
       return {
         accountId,
-        enabled: parsed.enabled,
+        enabled: rawState.enabled === true,
         initialBalanceUsdc:
-          Number.isFinite(parsed.initialBalanceUsdc) && parsed.initialBalanceUsdc > 0
-            ? parsed.initialBalanceUsdc
-            : INITIAL_BALANCE_USDC,
+          this.toFiniteNumber(rawState.initialBalanceUsdc) !== null && (this.toFiniteNumber(rawState.initialBalanceUsdc) ?? 0) > 0
+            ? (this.toFiniteNumber(rawState.initialBalanceUsdc) as number)
+            : config.initialBalanceUsdc,
         maxStakeUsdc:
-          Number.isFinite(parsed.maxStakeUsdc) && parsed.maxStakeUsdc > 0
-            ? Math.min(parsed.maxStakeUsdc, MAX_STAKE_USDC)
-            : MAX_STAKE_USDC,
+          this.toFiniteNumber(rawState.maxStakeUsdc) !== null && (this.toFiniteNumber(rawState.maxStakeUsdc) ?? 0) > 0
+            ? Math.min(this.toFiniteNumber(rawState.maxStakeUsdc) as number, config.maxStakeUsdc)
+            : config.maxStakeUsdc,
         balanceUsdc:
-          Number.isFinite(parsed.balanceUsdc) && parsed.balanceUsdc >= 0
-            ? parsed.balanceUsdc
-            : INITIAL_BALANCE_USDC,
-        openPosition: parsed.openPosition
+          this.toFiniteNumber(rawState.balanceUsdc) !== null && (this.toFiniteNumber(rawState.balanceUsdc) ?? -1) >= 0
+            ? (this.toFiniteNumber(rawState.balanceUsdc) as number)
+            : config.initialBalanceUsdc,
+        openPosition: openPositionRaw
           ? {
-              ...parsed.openPosition,
-              outcomeSide: parsed.openPosition.outcomeSide === 'DOWN' ? 'DOWN' : 'UP',
+              positionId: typeof openPositionRaw.positionId === 'string' ? openPositionRaw.positionId : randomUUID(),
+              marketId: typeof openPositionRaw.marketId === 'string' ? openPositionRaw.marketId : '',
+              tokenId: typeof openPositionRaw.tokenId === 'string' ? openPositionRaw.tokenId : '',
+              outcomeSide: openPositionRaw.outcomeSide === 'DOWN' ? 'DOWN' : 'UP',
+              entryPrice: this.toFiniteNumber(openPositionRaw.entryPrice) ?? 0,
+              stakeUsdc: this.toFiniteNumber(openPositionRaw.stakeUsdc) ?? 0,
+              shares:
+                this.toFiniteNumber(openPositionRaw.shares)
+                ?? this.toFiniteNumber(openPositionRaw.quantity)
+                ?? 0,
+              openedAt: this.toFiniteNumber(openPositionRaw.openedAt) ?? Date.now(),
             }
           : null,
-        updatedAt: Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : Date.now(),
+        totalTradesCount: this.toFiniteNumber(rawState.totalTradesCount) ?? 0,
+        buyTradesCount: this.toFiniteNumber(rawState.buyTradesCount) ?? 0,
+        sellTradesCount: this.toFiniteNumber(rawState.sellTradesCount) ?? 0,
+        updatedAt: this.toFiniteNumber(rawState.updatedAt) ?? Date.now(),
       };
     } catch {
-      const recreated = this.buildDefaultState(accountId);
+      const recreated = await this.buildDefaultState(accountId);
       await this.saveState(recreated);
       return recreated;
     }
   }
 
-  private buildDefaultState(accountId: string): SimulatorState {
+  private async buildDefaultState(accountId: string): Promise<SimulatorState> {
+    const config = await this.getExecutionConfig(accountId);
     return {
       accountId,
       enabled: false,
-      initialBalanceUsdc: INITIAL_BALANCE_USDC,
-      maxStakeUsdc: MAX_STAKE_USDC,
-      balanceUsdc: INITIAL_BALANCE_USDC,
+      initialBalanceUsdc: config.initialBalanceUsdc,
+      maxStakeUsdc: config.maxStakeUsdc,
+      balanceUsdc: config.initialBalanceUsdc,
       openPosition: null,
+      totalTradesCount: 0,
+      buyTradesCount: 0,
+      sellTradesCount: 0,
       updatedAt: Date.now(),
     };
+  }
+
+  private applySlippage(price: number, side: 'BUY' | 'SELL'): number {
+    if (!SIMULATION_ENABLE_SLIPPAGE || !Number.isFinite(price) || price <= 0) {
+      return price;
+    }
+
+    const multiplier = side === 'BUY'
+      ? 1 + SIMULATION_SLIPPAGE_PCT
+      : 1 - SIMULATION_SLIPPAGE_PCT;
+
+    return price * multiplier;
+  }
+
+  private computePnlFromContract(input: PnlComputationInput): PnlComputationResult {
+    const shares = input.entryPrice > 0 ? input.stakeUsdc / input.entryPrice : 0;
+
+    // Contrato V1: pnl por stake em USDC sobre variacao de MID.
+    const grossPnlUsdc = input.stakeUsdc * (input.exitPrice - input.entryPrice);
+    const exitValueUsdc = input.stakeUsdc + grossPnlUsdc;
+
+    let feesUsdc = 0;
+    if (SIMULATION_ENABLE_FEES) {
+      const entryFee = input.stakeUsdc * SIMULATION_FEE_RATE_PCT;
+      const exitFee = exitValueUsdc * SIMULATION_FEE_RATE_PCT;
+      feesUsdc = entryFee + exitFee;
+    }
+
+    const netPnlUsdc = grossPnlUsdc - feesUsdc;
+
+    return {
+      shares,
+      exitValueUsdc,
+      grossPnlUsdc,
+      feesUsdc,
+      netPnlUsdc,
+    };
+  }
+
+  private mapExitReason(closeReason: string): SimulatorExitReason {
+    if (closeReason === 'SAIDA_BONUS' || closeReason === 'SAIDA_SEGURA') {
+      return 'TP';
+    }
+
+    if (closeReason === 'STOP_LOSS') {
+      return 'SL';
+    }
+
+    if (closeReason === 'TIMEOUT_PROTECAO') {
+      return 'TIMEOUT';
+    }
+
+    return 'MANUAL';
+  }
+
+  private matchClosedPositions(trades: SimulatorTrade[]): SimulatorMatchedPosition[] {
+    const byPositionId = new Map<string, SimulatorTrade>();
+    const legacyQueue = new Map<string, SimulatorTrade[]>();
+    const matched: SimulatorMatchedPosition[] = [];
+
+    for (const trade of trades) {
+      const tradeKey = `${trade.marketId}:${trade.tokenId}:${trade.outcomeSide}`;
+      const hasLegacyPosition = trade.positionId.startsWith('legacy:');
+
+      if (trade.side === 'BUY') {
+        if (!hasLegacyPosition) {
+          byPositionId.set(trade.positionId, trade);
+          continue;
+        }
+
+        const queue = legacyQueue.get(tradeKey) ?? [];
+        queue.push(trade);
+        legacyQueue.set(tradeKey, queue);
+        continue;
+      }
+
+      const buyTrade = !hasLegacyPosition
+        ? byPositionId.get(trade.positionId) ?? null
+        : (legacyQueue.get(tradeKey)?.shift() ?? null);
+
+      if (!buyTrade) {
+        continue;
+      }
+
+      const gross = typeof trade.grossPnlUsdc === 'number'
+        ? trade.grossPnlUsdc
+        : 0;
+      const fees = typeof trade.feesUsdc === 'number'
+        ? trade.feesUsdc
+        : 0;
+      const net = typeof trade.netPnlUsdc === 'number'
+        ? trade.netPnlUsdc
+        : gross - fees;
+
+      matched.push({
+        positionId: buyTrade.positionId,
+        marketId: buyTrade.marketId,
+        tokenId: buyTrade.tokenId,
+        outcomeSide: buyTrade.outcomeSide,
+        buyAt: buyTrade.createdAt,
+        sellAt: trade.createdAt,
+        holdMs: Math.max(0, trade.createdAt - buyTrade.createdAt),
+        entryPrice: buyTrade.entryPrice,
+        exitPrice: trade.exitPrice ?? trade.entryPrice,
+        stakeUsdc: buyTrade.stakeUsdc,
+        shares: buyTrade.shares,
+        grossPnlUsdc: Number(gross.toFixed(6)),
+        feesUsdc: Number(fees.toFixed(6)),
+        netPnlUsdc: Number(net.toFixed(6)),
+        exitReason: trade.exitReason ?? 'MANUAL',
+        buyTradeId: buyTrade.id,
+        sellTradeId: trade.id,
+      });
+
+      if (!hasLegacyPosition) {
+        byPositionId.delete(trade.positionId);
+      }
+    }
+
+    return matched;
   }
 
   private async saveState(state: SimulatorState): Promise<void> {
@@ -891,7 +1428,7 @@ export class SimulatorService {
     try {
       const parsed = JSON.parse(raw) as string[];
       if (!Array.isArray(parsed)) return [];
-      return parsed.filter((v) => typeof v === 'string' && v.length > 0);
+      return parsed.filter((v) => v.length > 0);
     } catch {
       return [];
     }
@@ -958,10 +1495,11 @@ export class SimulatorService {
       const p = JSON.parse(raw) as Record<string, unknown>;
       if (typeof p.marketId !== 'string' || !Array.isArray(p.entries)) return null;
 
-      const entries = (p.entries as Record<string, unknown>[])
+      const entries: OrderbookLiveEntry[] = (p.entries as Record<string, unknown>[])
         .filter((e) => Boolean(e && typeof e === 'object'))
-        .map((e) => ({
+        .map((e): OrderbookLiveEntry => ({
           tokenId: typeof e.tokenId === 'string' ? e.tokenId : '',
+          outcomeSide: e.outcomeSide === 'DOWN' ? 'DOWN' : 'UP',
           bestBid: this.toFiniteNumber(e.bestBid) ?? Number.NaN,
           bestAsk: this.toFiniteNumber(e.bestAsk) ?? Number.NaN,
           bidDepthTop5: this.toFiniteNumber(e.bidDepthTop5) ?? 0,
@@ -989,5 +1527,112 @@ export class SimulatorService {
       return Number.isFinite(parsed) ? parsed : null;
     }
     return null;
+  }
+
+  private async getExecutionConfig(accountId: string): Promise<SimulatorExecutionConfig> {
+    const cached = this.configByAccount.get(accountId);
+    const now = Date.now();
+    if (cached && now - cached.cachedAt < SimulatorService.CONFIG_CACHE_TTL_MS) {
+      return cached.config;
+    }
+
+    const defaults = this.buildEnvConfigDefaults();
+    const accountOverrides = await this.getAccountSimulatorOverrides(accountId);
+    const config = {
+      ...defaults,
+      ...accountOverrides,
+    };
+
+    this.configByAccount.set(accountId, { config, cachedAt: now });
+    return config;
+  }
+
+  private buildEnvConfigDefaults(): SimulatorExecutionConfig {
+    return {
+      initialBalanceUsdc: this.getConfigNumber('simulator.initialBalanceUsdc', INITIAL_BALANCE_USDC),
+      maxStakeUsdc: this.getConfigNumber('simulator.maxStakeUsdc', MAX_STAKE_USDC),
+      binanceTriggerDeltaUsd: this.getConfigNumber('simulator.binanceTriggerDeltaUsd', BINANCE_TRIGGER_DELTA_USD),
+      saidaSafetyPct: this.getConfigNumber('simulator.saidaSafetyPct', SAIDA_SAFETY_PCT),
+      saidaBonusPct: this.getConfigNumber('simulator.saidaBonusPct', SAIDA_BONUS_PCT),
+      janelaInicioSegundos: this.getConfigNumber('simulator.janelaInicioSegundos', JANELA_INICIO_SEGUNDOS),
+      janelaFimSegundos: this.getConfigNumber('simulator.janelaFimSegundos', JANELA_FIM_SEGUNDOS),
+      maxPositionHoldMs: this.getConfigNumber('simulator.maxPositionHoldMs', MAX_POSITION_HOLD_MS),
+      saidaMinHoldMs: this.getConfigNumber('simulator.saidaMinHoldMs', SAIDA_MIN_HOLD_MS),
+      stopLossPolyDelta: this.getConfigNumber('simulator.stopLossPolyDelta', STOP_LOSS_POLY_DELTA),
+      stopLossConfirmTicks: this.getConfigNumber('simulator.stopLossConfirmTicks', STOP_LOSS_CONFIRM_TICKS),
+      stopLossBinanceReversalDeltaUsd: this.getConfigNumber(
+        'simulator.stopLossBinanceReversalDeltaUsd',
+        STOP_LOSS_BINANCE_REVERSAL_DELTA_USD,
+      ),
+      settlementHighMid: this.getConfigNumber('simulator.settlementHighMid', SETTLEMENT_HIGH_MID),
+      settlementLowMid: this.getConfigNumber('simulator.settlementLowMid', SETTLEMENT_LOW_MID),
+      settlementConfirmTicks: this.getConfigNumber('simulator.settlementConfirmTicks', SETTLEMENT_CONFIRM_TICKS),
+      postCloseCooldownMs: this.getConfigNumber('simulator.postCloseCooldownMs', POST_CLOSE_COOLDOWN_MS),
+    };
+  }
+
+  private getConfigNumber(path: string, fallback: number): number {
+    const value = this.configService.get<number>(path);
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  }
+
+  private async getAccountSimulatorOverrides(
+    accountId: string,
+  ): Promise<Partial<SimulatorExecutionConfig>> {
+    const specific = await this.prismaService.accountStrategy.findFirst({
+      where: {
+        accountId,
+        strategyId: 'btc5min',
+        marketKey: 'btc-updown-5m',
+      },
+      select: { extraConfig: true },
+    });
+
+    const fallback = !specific
+      ? await this.prismaService.accountStrategy.findFirst({
+          where: {
+            accountId,
+            strategyId: 'btc5min',
+            marketKey: null,
+          },
+          select: { extraConfig: true },
+        })
+      : null;
+
+    const configSource = specific?.extraConfig ?? fallback?.extraConfig ?? null;
+    const rawConfig = this.toObject(configSource);
+    if (!rawConfig) {
+      return {};
+    }
+
+    const simulatorRaw = this.toObject(rawConfig.simulator as Prisma.JsonValue) ?? rawConfig;
+
+    return {
+      initialBalanceUsdc: this.toFiniteNumber(simulatorRaw.initialBalanceUsdc) ?? undefined,
+      maxStakeUsdc: this.toFiniteNumber(simulatorRaw.maxStakeUsdc) ?? undefined,
+      binanceTriggerDeltaUsd: this.toFiniteNumber(simulatorRaw.binanceTriggerDeltaUsd) ?? undefined,
+      saidaSafetyPct: this.toFiniteNumber(simulatorRaw.saidaSafetyPct) ?? undefined,
+      saidaBonusPct: this.toFiniteNumber(simulatorRaw.saidaBonusPct) ?? undefined,
+      janelaInicioSegundos: this.toFiniteNumber(simulatorRaw.janelaInicioSegundos) ?? undefined,
+      janelaFimSegundos: this.toFiniteNumber(simulatorRaw.janelaFimSegundos) ?? undefined,
+      maxPositionHoldMs: this.toFiniteNumber(simulatorRaw.maxPositionHoldMs) ?? undefined,
+      saidaMinHoldMs: this.toFiniteNumber(simulatorRaw.saidaMinHoldMs) ?? undefined,
+      stopLossPolyDelta: this.toFiniteNumber(simulatorRaw.stopLossPolyDelta) ?? undefined,
+      stopLossConfirmTicks: this.toFiniteNumber(simulatorRaw.stopLossConfirmTicks) ?? undefined,
+      stopLossBinanceReversalDeltaUsd:
+        this.toFiniteNumber(simulatorRaw.stopLossBinanceReversalDeltaUsd) ?? undefined,
+      settlementHighMid: this.toFiniteNumber(simulatorRaw.settlementHighMid) ?? undefined,
+      settlementLowMid: this.toFiniteNumber(simulatorRaw.settlementLowMid) ?? undefined,
+      settlementConfirmTicks: this.toFiniteNumber(simulatorRaw.settlementConfirmTicks) ?? undefined,
+      postCloseCooldownMs: this.toFiniteNumber(simulatorRaw.postCloseCooldownMs) ?? undefined,
+    };
+  }
+
+  private toObject(value: Prisma.JsonValue | null | undefined): Record<string, unknown> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+
+    return value as Record<string, unknown>;
   }
 }

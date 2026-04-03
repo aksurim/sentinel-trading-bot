@@ -1,10 +1,14 @@
 # AGENTS.md — Sentinel Trading Bot
 
 ## Escopo e estado atual
-- Este repositório ainda está em fase de fundação: hoje só há `src/index.ts` + TypeScript strict (`tsconfig.json`).
-- Trate `BLUEPRINT.md` e `NOVO_CHECK_LIST.md` como plano de implementação ativo; não assuma que módulos descritos já existem.
+- Este repositório está em monorepo (`apps/`, `packages/`, `docs/`, `scripts/`) com backend e frontend já estruturados.
+- Trate `NOVO_CHECK_LIST.md` como roteiro oficial ativo e execute sempre o próximo item `[ ]` sem pular fases.
 - Use `ANTIGO_CHECK_LIST.md` apenas como histórico de referência.
-- Trabalhe item a item seguindo o próximo `[ ]` de `NOVO_CHECK_LIST.md`; não pule fases.
+
+## Regra objetiva para novos documentos
+- Não criar novo arquivo `.md` por iniciativa própria.
+- Criar novo `.md` somente sob solicitação explícita do operador.
+- Quando um registro for necessário e já houver documento oficial adequado, atualizar o documento existente.
 
 ## Ordem de leitura obrigatória (antes de codar)
 1. `REGRAS_PROJETO.md`
@@ -35,9 +39,10 @@
 - Se faltar detalhe, consultar `docs/polymarket/API Reference/` e `docs/polymarket/Documentation/`.
 
 ## Workflow técnico atual (confirmado no código)
-- Build disponível: `npm run build` (executa `tsc`, saída em `dist/`).
-- Não há suíte de testes configurada neste estágio.
-- Dependências atuais mínimas: apenas `typescript` no `package.json`.
+- Workspace com `pnpm`.
+- Build backend: `pnpm --filter backend build`.
+- Build frontend: `pnpm --filter frontend build`.
+- Não assumir suíte de testes ativa sem confirmação no workspace.
 
 ## Limites de atuação para agentes
 - Não introduzir arquitetura fora do que está no `BLUEPRINT.md` sem aprovação explícita.

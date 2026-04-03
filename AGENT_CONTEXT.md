@@ -172,6 +172,19 @@ Diretriz operacional vigente:
 - Operacao real permanece bloqueada ate validacao completa de simulacao e visibilidade.
 - Pilar 3 (Licensing) entra antes das etapas de seguranca definidas no novo norte.
 
+Atualizacao operacional desta rodada:
+- Simulador agora deve ser tratado como parametrizavel por ambiente e por conta:
+  - ambiente: `SIMULATOR_*` em config,
+  - conta: `extraConfig.simulator` no `AccountStrategy`.
+- Liquidação precoce e stop-loss com confirmação por ticks são regras ativas e ajustáveis por configuração.
+- Métricas de cockpit devem distinguir sempre:
+  - `total real` (contador cumulativo),
+  - `exibido na tabela` (janela/limit).
+- Telas em transição operacional:
+  - `manter`: dashboard principal, trade, contas, estratégias,
+  - `corrigir`: históricos e settings até backend real,
+  - `ocultar temporariamente`: `exit-config` legado.
+
 Regra adicional desta etapa:
 - Em caso de duvida de fonte de preco/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.
 

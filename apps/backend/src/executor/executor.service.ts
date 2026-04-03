@@ -278,6 +278,10 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
       orderbookSnapshot: Record<string, string> | null;
     },
   ): Promise<void> {
+    const shares = context.suggestedPrice > 0 ? context.suggestedSize / context.suggestedPrice : 0;
+    const entryPrice = context.suggestedPrice;
+    const exitPrice = null;
+    const stakeUsdc = context.suggestedSize;
     const feeEstimatedPct = (context.feeRateBps / 10_000) * 100;
     const expectedGrossPnlPct =
       context.suggestedPrice > 0
@@ -305,6 +309,13 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
           confidence: signal.confidence ?? null,
           priceSource: 'polymarket:midpoint',
           midpointAtDecision: context.suggestedPrice,
+          entryPrice,
+          exitPrice,
+          stakeUsdc,
+          shares,
+          grossPnlUsdc: null,
+          feesUsdc: null,
+          netPnlUsdc: null,
           feeRateBps: context.feeRateBps,
           feeEstimatedPct,
           expectedNetPnlPct,

@@ -23,6 +23,21 @@ Bot inteligente que executa operações na estratégia **BTC 5min** da Polymarke
 
 **Última atualização:** 2026-03-31 23:46 UTC (Dashboard conectada, contas em tempo real)
 
+### Atualizações Operacionais Recentes (2026-04-03)
+
+- Simulador com calibração por configuração:
+  - ambiente: variáveis `SIMULATOR_*`;
+  - conta: `extraConfig.simulator` em `AccountStrategy`.
+- Proteções ativas por confirmação de ticks:
+  - settlement precoce por persistência,
+  - stop-loss com confirmação e filtro de reversão Binance.
+- Métricas de trade corrigidas:
+  - `Trades Hoje` usa contador cumulativo (não trava em limite visual de tabela),
+  - cockpit exibe `registros exibidos` vs `total`.
+- Governança de telas:
+  - `exit-config` legado redirecionado para `strategies`,
+  - históricos/settings com sinalização de visão em transição até integração backend completa.
+
 ### 🔒 Gate pré-operação real (obrigatório)
 
 Antes de liberar `5.2.15` (ordem real), o operador deve validar:
@@ -263,6 +278,12 @@ Guias principais (leia nesta ordem):
 ### Documentação Operacional
 - [.env.example](.env.example) — Variáveis necessárias (sem segredos)
 - [CHANGE_LOG.md](CHANGE_LOG.md) — Histórico de mudanças e aprendizados
+
+### Governança de Documentação
+- Não criar novo arquivo `.md` por iniciativa própria.
+- Criar novo `.md` somente sob solicitação explícita do operador.
+- Atualizar documentação oficial existente quando o tema já possuir documento canônico.
+- Links Markdown deste `README.md` revisados para manter apenas referências existentes no workspace.
 
 ---
 

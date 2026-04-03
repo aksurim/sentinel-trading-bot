@@ -17,7 +17,9 @@ export class HeartbeatService implements OnApplicationBootstrap, OnApplicationSh
   private readonly heartbeatLoops = new Map<string, ActiveHeartbeatLoop>();
   private readonly HEARTBEAT_INTERVAL_MS = 5000; // 5 segundos
   private readonly MAX_CONSECUTIVE_ERRORS = 3;
+  private readonly WARN_MISSING_HEARTBEAT_ID_THROTTLE_MS = 60_000;
   private isRunning = false;
+  private readonly lastWarnMissingHeartbeatIdByAccount = new Map<string, number>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -140,19 +142,23 @@ export class HeartbeatService implements OnApplicationBootstrap, OnApplicationSh
       if (!nextHeartbeatId) {
         loop.lastSentAt = Date.now();
 
-        await this.prismaService.botLog.create({
-          data: {
-            accountId,
-            level: 'WARN',
-            message: 'Heartbeat respondeu sem heartbeat_id. Verifique credenciais/API key da conta.',
-            metadata: {
-              previousHeartbeatId: loop.heartbeatId,
-              timestamp: new Date().toISOString(),
-            },
-          },
-        });
+        const shouldLogWarn = this.shouldLogMissingHeartbeatIdWarn(accountId);
 
-        this.logger.warn(`Heartbeat sem ID para ${accountId}. Possivel credencial invalida/expirada.`);
+        if (shouldLogWarn) {
+          await this.prismaService.botLog.create({
+            data: {
+              accountId,
+              level: 'WARN',
+              message: 'Heartbeat respondeu sem heartbeat_id. Verifique credenciais/API key da conta.',
+              metadata: {
+                previousHeartbeatId: loop.heartbeatId,
+                timestamp: new Date().toISOString(),
+              },
+            },
+          });
+
+          this.logger.warn(`Heartbeat sem ID para ${accountId}. Possivel credencial invalida/expirada.`);
+        }
         return;
       }
 
@@ -290,6 +296,18 @@ export class HeartbeatService implements OnApplicationBootstrap, OnApplicationSh
 
     const normalized = value.trim();
     return normalized.length > 0 ? normalized : null;
+  }
+
+  private shouldLogMissingHeartbeatIdWarn(accountId: string): boolean {
+    const now = Date.now();
+    const lastWarnAt = this.lastWarnMissingHeartbeatIdByAccount.get(accountId) ?? 0;
+
+    if (now - lastWarnAt < this.WARN_MISSING_HEARTBEAT_ID_THROTTLE_MS) {
+      return false;
+    }
+
+    this.lastWarnMissingHeartbeatIdByAccount.set(accountId, now);
+    return true;
   }
 }
 

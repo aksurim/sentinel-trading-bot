@@ -95,6 +95,7 @@ interface MarketOrderbookPayload {
   marketEndAt: string | null;
   secondsRemaining: number;
   tokenId: string;
+  outcomeSide: 'UP' | 'DOWN';
   bestBid: string;
   bestAsk: string;
   spread: string;
@@ -432,6 +433,7 @@ export function useSocket(params: UseSocketParams): void {
         marketEndAt: payload.marketEndAt,
         secondsRemaining: payload.secondsRemaining,
         tokenId: payload.tokenId,
+        outcomeSide: payload.outcomeSide === 'DOWN' ? 'DOWN' : 'UP',
         bestBid: Number.isFinite(bestBid) ? bestBid : 0,
         bestAsk: Number.isFinite(bestAsk) ? bestAsk : 0,
         spread: Number.isFinite(spread) ? spread : 0,

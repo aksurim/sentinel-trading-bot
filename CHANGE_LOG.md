@@ -3,6 +3,338 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — Fechamento da rodada: simulador parametrizável + contadores cumulativos + auditoria de telas
+
+**Tipo:** Melhoria Operacional (Backend + Frontend + Documentacao)
+
+**Causa raiz:**
+- Ajustes críticos do simulador ainda estavam parcialmente hardcoded, dificultando calibração por ambiente/conta.
+- Métrica de `Trades Hoje` ficava visualmente travada em `100` quando a tela consultava `limit=100`, apesar de novas transações seguirem ocorrendo.
+- Algumas telas secundárias estavam com ações mockadas ou fluxo defasado, gerando risco de leitura operacional incorreta.
+
+**Solução aplicada:**
+- Simulador (`SimulatorService`) passou a resolver configuração efetiva por conta:
+  - defaults por ambiente em `configuration.ts` (`SIMULATOR_*`),
+  - override por conta em `AccountStrategy.extraConfig.simulator`.
+- Regras sensíveis ficaram configuráveis (sem hardcode operacional):
+  - `binanceTriggerDeltaUsd`,
+  - `stopLossConfirmTicks`,
+  - `stopLossBinanceReversalDeltaUsd`,
+  - `stopLossPolyDelta`,
+  - janela de entrada, timeout, cooldown e limites de settlement.
+- Liquidação precoce endurecida com confirmação e persistência:
+  - `MID` extremo com confirmação por ticks consecutivos (padrão atual: 3 ticks),
+  - bloqueio por `marketId` até rollover.
+- Correção de contagem e registro:
+  - adicionados contadores cumulativos no estado (`totalTradesCount`, `buyTradesCount`, `sellTradesCount`),
+  - `summary.totalTrades` agora usa contador cumulativo (não depende de `limit` da tabela),
+  - `displayedTrades` exposto para separar volume exibido vs total.
+- Auditoria de telas:
+  - `/dashboard/exit-config` ocultada temporariamente (redireciona para `/dashboard/strategies`),
+  - `GlobalSettings` marcado como painel em revisão (ações bloqueadas até integração real),
+  - histórico de posições/sinais com aviso explícito de limitação de fonte local,
+  - `TopBar` com badge de modo marcado como origem de ENV (`MODO SIMULADO (ENV)` / `CAPITAL REAL (ENV)`).
+
+**Arquivos alterados (desta rodada):**
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/src/simulator/simulator.types.ts`
+- `apps/backend/src/simulator/simulator.module.ts`
+- `apps/backend/src/config/configuration.ts`
+- `apps/backend/src/config/validation.schema.ts`
+- `apps/frontend/src/store/simulatorStore.ts`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+- `apps/frontend/src/app/dashboard/exit-config/page.tsx`
+- `apps/frontend/src/components/dashboard/GlobalSettings.tsx`
+- `apps/frontend/src/components/dashboard/PositionsHistoryTable.tsx`
+- `apps/frontend/src/components/dashboard/SignalsHistoryTable.tsx`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+
+**Validação técnica executada:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Como evitar no futuro:**
+- Toda variável de ajuste operacional deve nascer em contrato de configuração (env + override por conta), sem reintroduzir hardcode em runtime.
+- Métricas de cockpit devem separar sempre: `total real` vs `janela exibida`.
+- Telas sem backend real integrado devem permanecer bloqueadas ou explicitamente rotuladas como visão em transição.
+
+## [2026-04-02] — Pré-B.2: gate de liquidação precoce + stop-loss com confirmação Binance/Poly
+
+**Tipo:** Melhoria Operacional (Simulação + Risco)
+
+**Causa raiz:**
+- Em cenários de liquidação antecipada do mercado (MID extremo próximo de `99/0` ou `0/99`), o fluxo ainda podia tentar operar no mesmo contrato até o próximo rollover.
+- O stop-loss da simulação podia sair cedo em micro-oscilações contrárias da Polymarket, mesmo com delta Binance ainda sustentando a direção inicial.
+
+**Solução aplicada:**
+- `SimulatorService`:
+  - detecta liquidação precoce por MID extremo (`UP>=0.99 && DOWN<=0.01` ou inverso);
+  - trava operação no `marketId` atual e aguarda próximo mercado automaticamente;
+  - se houver posição aberta no momento da liquidação, fecha com motivo operacional de settlement.
+- `SimulatorService` (saída):
+  - stop-loss agora exige confirmação por ticks consecutivos;
+  - só confirma stop quando há persistência da perda na Poly **e** reversão mínima na Binance;
+  - reduz venda prematura por ruído curto de preço.
+- `RiskService`:
+  - adicionada validação `MARKET_SETTLED_PRECOCE` para bloquear novas entradas no modo de execução quando o mercado ativo já está em estado de liquidação extrema.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/src/executor/risk.service.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+## [2026-04-02] — Correção crítica: inversão UP/DOWN após rollover
+
+**Tipo:** Bug
+
+**Causa raiz:**
+- A leitura de `Para cima`/`Para baixo` na Trade e parte da seleção no simulador dependia de heurística por `midpoint` (maior/menor), que pode inverter após mudança de mercado.
+- Pela documentação oficial Polymarket, a associação correta deve usar semântica de token:
+  - `Yes` tokenId -> lado `UP`
+  - `No` tokenId -> lado `DOWN`
+
+**Solução aplicada:**
+- Backend passou a expor/usar mapeamento semântico explícito por `tokenId` no mercado ativo.
+- Payload de `market:orderbook` agora carrega `outcomeSide` (`UP`/`DOWN`) por token.
+- Simulador prioriza seleção de token por `outcomeSide` (com fallback logado se metadado faltar).
+- Frontend Trade passou a renderizar caixas MID de `Para cima`/`Para baixo` usando `outcomeSide`, não ordenação por preço.
+
+**Arquivos alterados:**
+- `apps/backend/src/polymarket/poly-stream.service.ts`
+- `apps/backend/src/dashboard/dashboard.gateway.ts`
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/frontend/src/hooks/useSocket.ts`
+- `apps/frontend/src/store/marketOrderbookStore.ts`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Como evitar no futuro:**
+- Nunca inferir lado (`UP`/`DOWN`) por magnitude de preço em mercado binário.
+- Em rollover, sempre recomputar e propagar `tokenId -> outcomeSide` a partir de `clobTokenIds` + `outcomes` da Gamma.
+
+## [2026-04-02] — Ajustes finos pré-B.2: PnL V1 por stake + Trade UI enxuta
+
+**Tipo:** Correção Funcional + UX Operacional
+
+**Causa raiz:**
+- Divergência percebida no PnL da tela Trade em cenários como `0.665 -> 0.765` com stake `3.00`.
+- Necessidade de simplificar a leitura operacional da tela Trade (sem cards que não agregavam no fluxo atual).
+
+**Solução aplicada:**
+- Simulador alinhado ao contrato V1 simplificado do checklist:
+  - `pnl = stake * (exitMid - entryMid)`
+  - `retorno = stake + pnl`
+- Verificador determinístico atualizado para novo contrato V1 e para o gate de ativação.
+- `TopBar` com saldo real formatado com 2 casas (ex.: `$ 7,00`).
+- `Sinal Atual` com expiração automática após inatividade (não fica preso na tela).
+- Trade page ajustada:
+  - removido card de fluxo socket vazio,
+  - adicionadas caixas operacionais `Buy Para cima` / `Buy Para baixo` com MID em centavos,
+  - removido card de latência da Trade,
+  - latência mantida de forma sutil no cockpit.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/scripts/verify-simulator-trade-register.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `apps/frontend/src/components/dashboard/TradeSignalCard.tsx`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+
+**Validação executada:**
+- `pnpm --filter backend exec ts-node scripts/verify-simulator-trade-register.ts` ✅
+  - `check_retorno=3.3600`
+  - `check_pnl=0.3600`
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-04-02] — Pré-B.2: hardening operacional (heartbeat, gate de ativação e cockpit funcional)
+
+**Tipo:** Bug + Melhoria Operacional
+
+**Causa raiz:**
+- `WARN` de heartbeat sem `heartbeat_id` aparecia em alta frequência e poluía a visão do operador.
+- O botão `Ligar BOT` não tinha bloqueio explícito para a condição determinante de janela/delta prontos.
+- A tela `Trade` exibia cockpit placeholder sem tabela operacional de BUY/SELL/saldo.
+
+**Solução aplicada:**
+- Backend:
+  - `SimulatorService` ganhou `validateActivationGate()` (janela/delta prontos como pré-condição).
+  - `SimulatorController` passou a retornar `success=false` + `message` ao tentar ligar sem gate atendido.
+  - `HeartbeatService` recebeu throttle de WARN por conta (1 aviso por 60s para falta de `heartbeat_id`).
+- Frontend:
+  - `TopBar` agora bloqueia `Ligar BOT` quando gate da janela/delta não está pronto.
+  - `TopBar` exibe `Saldo real` da conta selecionada (consulta periódica em `trading-readiness`).
+  - `useSimulator` passou a tratar retorno `success=false` do toggle para mostrar motivo operacional.
+  - `Trade` ganhou cockpit real com métricas e tabela de registros (BUY/SELL, entry/exit, PnL e saldo após trade).
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/src/simulator/simulator.controller.ts`
+- `apps/backend/src/executor/heartbeat.service.ts`
+- `apps/frontend/src/components/layout/TopBar.tsx`
+- `apps/frontend/src/hooks/useSimulator.ts`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+**Como evitar no futuro:**
+- Tratar pré-condições operacionais no backend e refletir bloqueio explicitamente no frontend.
+- Evitar placeholders em telas operacionais quando já há dados de runtime disponíveis.
+
+## [2026-04-02] — Fase B.1: simulador V1 por MID + registro funcional de compra/venda/saldo
+
+**Tipo:** Melhoria (Simulação)
+
+**Causa raiz:**
+- A execução do simulador ainda estava com entrada por `bestAsk` e saída por `bestBid`, gerando divergência com o contrato V1 documentado por `MID`.
+- Era necessário comprovar funcionalmente que o registro de compra, venda e saldo final estava consistente no fluxo completo.
+
+**Solução aplicada:**
+- `SimulatorService` ajustado para usar `MID` tanto na entrada quanto na saída.
+- Logs de trade reforçados para auditoria explícita com:
+  - `stake`, `entryMid`, `exitMid`, `pnl`, `retorno`, `saldoAntes`, `saldoDepois`.
+- Criado verificador de runtime isolado (sem depender de infra externa) para validar:
+  - abertura BUY,
+  - fechamento SELL,
+  - cálculo de retorno/PnL,
+  - atualização de saldo.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/scripts/verify-simulator-trade-register.ts`
+
+**Validação executada:**
+- `pnpm --filter backend exec ts-node scripts/verify-simulator-trade-register.ts` ✅
+  - `check_buy_sell_registrados=true`
+  - `check_entry_mid=0.7400`
+  - `check_exit_mid=0.8600`
+  - `check_retorno=3.4865`
+  - `check_pnl=0.4865`
+  - `check_saldo_final=50.4865`
+- `pnpm --filter backend build` ✅
+
+**Como evitar no futuro:**
+- Sempre validar contrato matemático com script determinístico antes de avançar para lotes maiores (B.2).
+
+## [2026-04-02] — Correção: BOT religando sozinho após desligar
+
+**Tipo:** Bug
+
+**Causa raiz:**
+- O ciclo da `Btc5minStrategy` executava `simulatorService.setEnabled(accountId, true)` a cada 15s para todas as contas ativas.
+- Resultado: ao operador desligar no botão `Parar BOT`, o backend religava automaticamente poucos segundos depois.
+
+**Solução aplicada:**
+- Removida a ativação forçada do simulador no ciclo da estratégia.
+- O estado `enabled` do simulador passa a respeitar exclusivamente o controle manual via endpoint de toggle (`/simulator/:accountId/toggle`).
+
+**Arquivos alterados:**
+- `apps/backend/src/strategies/btc5min/btc5min.strategy.ts`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+
+**Como evitar no futuro:**
+- Estratégias de análise não devem sobrescrever estado operacional manual (ON/OFF) sem flag explícita aprovada.
+
+## [2026-04-02] — Fase A documental concluída (AGENTS + README + BLUEPRINT + checklist)
+
+**Tipo:** Melhoria (Documentacao/Governanca)
+
+**Causa raiz:**
+- `AGENTS.md` ainda descrevia estado antigo de fundação (`src/index.ts`) e workflow desatualizado.
+- Faltava formalização explícita no `BLUEPRINT.md` do contrato matemático V1 de simulação com exemplos numéricos auditáveis.
+- Era necessário fechar a governança de criação de `.md` e revisar referências legadas no ciclo oficial.
+
+**Solução aplicada:**
+- `AGENTS.md` atualizado para o estado real do monorepo e roteiro oficial por `NOVO_CHECK_LIST.md`.
+- Regra objetiva consolidada: novo `.md` somente sob solicitação explícita do operador.
+- `README.md` atualizado com seção de governança documental e revisão de referências oficiais.
+- `BLUEPRINT.md` atualizado com seção "Contrato Matemático da Simulação (V1)":
+  - entrada/saída por `MID`,
+  - sem fee/slippage,
+  - fórmulas canônicas (stake em USDC) e forma simplificada de auditoria,
+  - exemplos numéricos completos de cenários `UP` e `DOWN`.
+- `NOVO_CHECK_LIST.md` atualizado, marcando A.1/A.2/A.3 como concluídos.
+
+**Arquivos alterados:**
+- `AGENTS.md`
+- `README.md`
+- `BLUEPRINT.md`
+- `NOVO_CHECK_LIST.md`
+
+**Como evitar no futuro:**
+- Ao concluir bloco relevante, atualizar imediatamente checklist + changelog no mesmo ciclo.
+- Manter `AGENTS.md` e `README.md` sincronizados com o estado real do workspace antes de avançar para novas fases.
+
+## [2026-04-02] — Simulação correta de PnL (x1) + relatório DRY_RUN confiável + Trade UI operacional
+
+**Tipo:** Melhoria Funcional (Simulação + Frontend)
+
+**Causa raiz:**
+- O simulador ainda usava campos ambíguos (`price`, `quantity`, `realizedPnlUsdc`) e não expunha um relatório fechado por posição BUY→SELL com motivo de saída canônico.
+- A página `Trade` não destacava o sinal atual de forma inequívoca e o bloco de orderbook estava divergente da dashboard principal.
+
+**Solução aplicada:**
+- Backend (`simulator`): contrato matemático x1 padronizado por trade com campos explícitos:
+  - `entryPrice`, `exitPrice`, `stakeUsdc`, `shares`, `grossPnlUsdc`, `feesUsdc`, `netPnlUsdc`.
+- Fórmula aplicada no fechamento:
+  - `shares = stake / entryPrice`
+  - `exitValue = shares * exitPrice`
+  - `grossPnl = exitValue - stake`
+  - `netPnl = grossPnl - fees`
+  - `saldoFinal = saldoAnterior + exitValue - fees`.
+- Fee/slippage adicionados como suporte opcional (desligados por padrão).
+- Relatório DRY_RUN ampliado no `GET /simulator/:accountId/state` e novo `GET /simulator/:accountId/report` com:
+  - `winRatePct` real por posição fechada,
+  - `grossPnlUsdc`, `feesUsdc`, `netPnlUsdc`,
+  - `matchedPositions` (sequência BUY→SELL casada por `positionId`),
+  - `exitReason` canônico (`TP`, `SL`, `TIMEOUT`, `MANUAL`).
+- Frontend (`/dashboard/trade`):
+  - Card **Sinal Atual** com destaque forte (`BUY UP`, `BUY DOWN`, `SELL UP`, `SELL DOWN`) + timestamp.
+  - Reuso do `MarketOrderbookCard` da dashboard principal (mesmo layout e métricas essenciais).
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.types.ts`
+- `apps/backend/src/simulator/simulator.service.ts`
+- `apps/backend/src/simulator/simulator.controller.ts`
+- `apps/backend/src/executor/executor.service.ts`
+- `apps/frontend/src/store/simulatorStore.ts`
+- `apps/frontend/src/components/layout/StatusBar.tsx`
+- `apps/frontend/src/components/dashboard/TradeSignalCard.tsx`
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+
+**Validação técnica:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-04-02] — Governanca documental: NOVO_CHECK_LIST como roteiro oficial
+
+**Tipo:** Melhoria (Documentacao)
+
+**Causa raiz:**
+- O checklist oficial ja era usado na pratica, mas faltava explicitar de forma objetiva no `REGRAS_PROJETO.md` que apenas o `NOVO_CHECK_LIST.md` define a ordem de execucao.
+
+**Solucao aplicada:**
+- Atualizada a secao de leitura obrigatoria em `REGRAS_PROJETO.md` com declaracao explicita:
+  - `NOVO_CHECK_LIST.md` = roteiro oficial de execucao.
+  - `ANTIGO_CHECK_LIST.md` = historico de consulta (nao define proximos passos).
+- Reforco adicional inserido na secao do ciclo de documentacao para evitar ambiguidade futura.
+
+**Arquivos alterados:**
+- `REGRAS_PROJETO.md`
+- `NOVO_CHECK_LIST.md`
+
+**Como evitar no futuro:**
+- Sempre registrar em `REGRAS_PROJETO.md` qualquer mudanca de governanca que altere a fonte oficial de execucao.
+
 ## [2026-03-31] — Two-Tick Confirmation Stop-Loss Strategy Implementado
 
 **Tipo:** Feature Crítica (Melhoria de Acurácia)

@@ -89,6 +89,7 @@ interface MarketOrderbookPayload {
   marketEndAt: string | null;
   secondsRemaining: number;
   tokenId: string;
+  outcomeSide: 'UP' | 'DOWN';
   bestBid: string;
   bestAsk: string;
   spread: string;
@@ -470,6 +471,12 @@ export class DashboardGateway
     const emittedPayloads: MarketOrderbookPayload[] = [];
 
     for (const assetId of assetIds) {
+      const outcomeSide = this.polyStreamService.resolveOutcomeSideByTokenId(assetId);
+      if (!outcomeSide) {
+        this.logger.debug(`[GW:orderbook] SKIP asset sem mapeamento semantico: ${assetId.slice(0, 10)}...`);
+        continue;
+      }
+
       const bestBidAskSnapshot = this.polymarketWsService.getBestBidAskSnapshot(assetId);
       const depthSnapshot = this.polymarketWsService.getOrderBookSnapshot(assetId);
 
@@ -511,6 +518,7 @@ export class DashboardGateway
         marketEndAt,
         secondsRemaining,
         tokenId: assetId,
+        outcomeSide,
         bestBid: bestBidRaw,
         bestAsk: bestAskRaw,
         spread: spreadRaw,

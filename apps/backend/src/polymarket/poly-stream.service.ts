@@ -48,6 +48,8 @@ export interface PolyStreamStatus {
   currentSource: 'PRIMARY' | 'FALLBACK' | null;
   currentMarketStartAt: string | null;
   currentMarketEndAt: string | null;
+  currentYesTokenId: string | null;
+  currentNoTokenId: string | null;
   preResyncAt: string | null;
   subscribedAssets: string[];
 }
@@ -136,9 +138,27 @@ export class PolyStreamService implements OnApplicationBootstrap, OnApplicationS
       currentMarketEndAt: this.currentMarket
         ? new Date(this.currentMarket.endsAtMs).toISOString()
         : null,
+      currentYesTokenId: this.currentMarket?.yesTokenId ?? null,
+      currentNoTokenId: this.currentMarket?.noTokenId ?? null,
       preResyncAt: this.preResyncAtMs ? new Date(this.preResyncAtMs).toISOString() : null,
       subscribedAssets: [...this.subscribedAssets],
     };
+  }
+
+  resolveOutcomeSideByTokenId(tokenId: string): 'UP' | 'DOWN' | null {
+    if (!this.currentMarket || !tokenId) {
+      return null;
+    }
+
+    if (tokenId === this.currentMarket.yesTokenId) {
+      return 'UP';
+    }
+
+    if (tokenId === this.currentMarket.noTokenId) {
+      return 'DOWN';
+    }
+
+    return null;
   }
 
   private async syncMarketLifecycle(

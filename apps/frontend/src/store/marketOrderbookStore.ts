@@ -9,6 +9,7 @@ export interface MarketOrderbookEntry {
   marketEndAt: string | null;
   secondsRemaining: number;
   tokenId: string;
+  outcomeSide: 'UP' | 'DOWN';
   bestBid: number;
   bestAsk: number;
   spread: number;

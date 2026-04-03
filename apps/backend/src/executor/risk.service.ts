@@ -2,6 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service';
 import { StrategyConfigService } from '../strategies/strategy-config.service';
+import { RedisService } from '../redis/redis.service';
+
+const MARKET_ORDERBOOK_LIVE_KEY = 'btc5m:orderbook:live';
+const SETTLEMENT_HIGH_MID = 0.99;
+const SETTLEMENT_LOW_MID = 0.01;
 
 /**
  * Interface mínima de TradingSignal para validação
@@ -55,6 +60,7 @@ export class RiskService {
     private readonly configService: ConfigService,
     private readonly prismaService: PrismaService,
     private readonly strategyConfigService: StrategyConfigService,
+    private readonly redisService: RedisService,
   ) {
     this.fallbackMaxPositionUsdc = this.configService.get<number>(
       'risk.maxPositionUsdc',
@@ -172,6 +178,16 @@ export class RiskService {
         );
       }
 
+      // Validação 7: bloquear mercado em liquidação precoce (MID extremo 99/0 ou 0/99)
+      const isSettledEarly = await this.isMarketSettledEarly(signal.marketId);
+      if (isSettledEarly) {
+        await this.logRejection(signal, 'MARKET_SETTLED_PRECOCE', signal.marketId);
+        return this.rejectSignal(
+          'MARKET_SETTLED_PRECOCE',
+          `Mercado ${signal.marketId} em estado de liquidacao precoce. Aguardando proximo mercado.`,
+        );
+      }
+
       // Validação 7: Mercado ainda está ativo (verifica em Trade)
       // Nota: A verificação de mercado resolvido é feita no ExecutorService
       // quando tenta criar a ordem (será rejeitado com erro 404 da API)
@@ -224,6 +240,76 @@ export class RiskService {
     }
 
     return undefined;
+  }
+
+  private async isMarketSettledEarly(marketId: string): Promise<boolean> {
+    const raw = await this.redisService.get(MARKET_ORDERBOOK_LIVE_KEY);
+    if (!raw) {
+      return false;
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed === null || typeof parsed !== 'object') {
+        return false;
+      }
+
+      const payload = parsed as Record<string, unknown>;
+      if (payload.marketId !== marketId) {
+        return false;
+      }
+
+      if (!Array.isArray(payload.entries)) {
+        return false;
+      }
+
+      const entries = payload.entries as unknown[];
+      const upMid = this.readOutcomeMid(entries, 'UP');
+      const downMid = this.readOutcomeMid(entries, 'DOWN');
+      if (upMid === null || downMid === null) {
+        return false;
+      }
+
+      return (
+        (upMid >= SETTLEMENT_HIGH_MID && downMid <= SETTLEMENT_LOW_MID)
+        || (downMid >= SETTLEMENT_HIGH_MID && upMid <= SETTLEMENT_LOW_MID)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private readOutcomeMid(entries: unknown[], outcomeSide: 'UP' | 'DOWN'): number | null {
+    for (const entry of entries) {
+      if (entry === null || typeof entry !== 'object') {
+        continue;
+      }
+
+      const value = entry as Record<string, unknown>;
+      if (value.outcomeSide !== outcomeSide) {
+        continue;
+      }
+
+      return this.normalizeProbability(value.midpoint);
+    }
+
+    return null;
+  }
+
+  private normalizeProbability(value: unknown): number | null {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return null;
+    }
+
+    if (value <= 1) {
+      return value;
+    }
+
+    if (value <= 100) {
+      return value / 100;
+    }
+
+    return null;
   }
 
   /**
