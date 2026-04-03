@@ -64,6 +64,12 @@
 - [x] Expor no cockpit diferenca entre `registros exibidos` e `total de registros`.
 - [x] Auditar telas defasadas e aplicar acao imediata: manter/corrigir/ocultar temporariamente.
 
+### B.1.4 Fechamento pre-B.2 (UX + seguranca operacional)
+- [x] Corrigir drawdown para usar patrimonio (equity) e nao pausar com posicao aberta.
+- [x] Separar visualmente `SIMULADOR` e `CONTA REAL (PREFLIGHT)` na tela Trade.
+- [x] Eliminar `undefined` no resumo de sinais e padronizar fallback de confianca (`N/D`).
+- [x] Consolidar `maximo de posicoes abertas` no Settings e remover card de risco duplicado em somente leitura.
+
 ### B.2 Validacao de simulacao
 - [ ] Rodar lote de 50+ trades simulados.
 - [ ] Conferir manualmente pelo menos 10 trades com calculadora.

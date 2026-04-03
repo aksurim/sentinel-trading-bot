@@ -3,6 +3,80 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — Consolidacao documental de producao pre-B.2
+
+**Tipo:** Documentacao / Governanca
+
+**Causa raiz:**
+- A rodada trouxe mudancas operacionais relevantes (drawdown por equity, separacao SIMULADOR vs REAL no Trade, saneamento de sinais, tuning em Settings) que precisavam ser consolidadas nos documentos de producao.
+
+**Solucao aplicada:**
+- `BLUEPRINT.md` atualizado com regras recentes de simulacao/risco e especificacao das telas `trade`, `settings`, `signals` e `strategies` no estado atual.
+- `AGENT_CONTEXT.md` atualizado com diretrizes operacionais vigentes e proximo passo oficial em `B.2`.
+- `NOVO_CHECK_LIST.md` atualizado com bloco `B.1.4` para fechamento pre-B.2, sem marcar indevidamente os itens de validacao de `B.2`.
+
+**Arquivos alterados:**
+- `BLUEPRINT.md`
+- `AGENT_CONTEXT.md`
+- `NOVO_CHECK_LIST.md`
+- `CHANGE_LOG.md`
+
+**Como evitar no futuro:**
+- Ao encerrar bloco tecnico pre-gate, sincronizar imediatamente `BLUEPRINT`, `AGENT_CONTEXT` e checklist oficial antes de iniciar a fase seguinte.
+
+## [2026-04-03] — Ajustes finos pre-B.2: clareza operacional em Trade/Signals/Settings
+
+**Tipo:** Melhoria de UX Operacional (Frontend + Config de Risco)
+
+**Causa raiz:**
+- Ambiguidade de leitura entre caixa simulado e condicoes de operacao real na tela Trade.
+- Historico de sinais podia exibir `undefined`/resumo fraco em cenarios de payload parcial.
+- Settings ainda mostrava card de risco somente leitura e sem campo direto para limitar posicoes abertas no fluxo principal.
+
+**Solucao aplicada:**
+- `Trade` recebeu separacao visual explicita entre bloco de simulacao e blocos de prontidao REAL.
+- `Signals` ganhou parser robusto de resumo/confianca para evitar `undefined` e melhorar legibilidade.
+- `Positions` passou a traduzir `Tipo Saida` com rotulos operacionais (`TP`, `SL`, `TIMEOUT`, `MANUAL`) e badges semanticos.
+- `Settings` removeu card de risco somente leitura e trouxe `Maximo de posicoes abertas` para o bloco editavel principal.
+- Salvamento de settings passou a enviar `maxOpenPositions` no PATCH de estrategia.
+- Fallback global de risco foi endurecido para `maxOpenPositions=1` quando env nao estiver definida.
+
+**Arquivos alterados:**
+- `apps/frontend/src/app/dashboard/trade/page.tsx`
+- `apps/frontend/src/components/dashboard/SignalsHistoryTable.tsx`
+- `apps/frontend/src/components/dashboard/PositionsHistoryTable.tsx`
+- `apps/frontend/src/components/dashboard/GlobalSettings.tsx`
+- `apps/backend/src/config/configuration.ts`
+
+**Validacao tecnica executada:**
+- `pnpm --filter backend build` ✅
+- `pnpm --filter frontend build` ✅
+
+## [2026-04-03] — Correcao critica: bot nao desliga mais logo apos BUY por drawdown falso
+
+**Tipo:** Bug (Simulacao / Risco Operacional)
+
+**Causa raiz:**
+- O controle de `maxDrawdownPct` estava usando apenas `state.balanceUsdc` (caixa), que cai imediatamente apos BUY porque o stake sai do caixa.
+- Em stakes altos (ex.: 30 USDC com saldo 50), o simulador interpretava essa reducao de caixa como perda real e pausava o bot logo apos comprar.
+- Se a pausa acontecesse com posicao aberta, havia risco de deixar a operacao sem ciclo normal de saida.
+
+**Solucao aplicada:**
+- Drawdown passou a ser calculado por patrimonio efetivo da conta (`caixa + posicao marcada a mercado`) no tick.
+- Adicionado calculo explicito de patrimonio efetivo com marcacao da posicao pelo contrato V1 do simulador.
+- Ao estourar drawdown com posicao aberta, o simulador **nao pausa no meio da operacao**; sinaliza risco e aguarda o fluxo normal de saida.
+- A pausa automatica por drawdown acontece somente quando nao houver posicao aberta e a perda real da sessao permanecer acima do limite.
+
+**Arquivos alterados:**
+- `apps/backend/src/simulator/simulator.service.ts`
+
+**Validacao tecnica executada:**
+- `pnpm --filter backend build` ✅
+
+**Como evitar no futuro:**
+- Regras de risco sobre drawdown devem usar patrimonio/equity, nao apenas saldo em caixa quando existe posicao aberta.
+- Toda auto-pausa por risco deve garantir estado consistente da posicao (sem deixar operacao aberta sem monitoramento).
+
 ## [2026-04-03] — Fechamento da rodada: simulador parametrizável + contadores cumulativos + auditoria de telas
 
 **Tipo:** Melhoria Operacional (Backend + Frontend + Documentacao)

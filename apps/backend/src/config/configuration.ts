@@ -42,7 +42,7 @@ export default () => ({
   risk: {
     maxPositionUsdc: Number(process.env.MAX_POSITION_USDC ?? 50),
     maxDailyLossUsdc: Number(process.env.MAX_DAILY_LOSS_USDC ?? 200),
-    maxOpenPositions: Number(process.env.MAX_OPEN_POSITIONS ?? 10),
+    maxOpenPositions: Number(process.env.MAX_OPEN_POSITIONS ?? 1),
     minConfidence: Number(process.env.MIN_CONFIDENCE ?? process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
     btc5minMinConfidence: Number(process.env.BTC5MIN_MIN_CONFIDENCE ?? 0.65),
     arbMinProfitPct: Number(process.env.ARB_MIN_PROFIT_PCT ?? 0.03),
@@ -56,6 +56,8 @@ export default () => ({
   },
   executor: {
     dryRun: process.env.DRY_RUN === 'true',
+    realModeUnlocked: process.env.REAL_MODE_UNLOCKED === 'true',
+    modeSwitchEnabled: process.env.EXECUTOR_MODE_SWITCH_ENABLED !== 'false',
   },
   latency: {
     loopIntervalMs: Number(process.env.LATENCY_LOOP_INTERVAL_MS ?? 2000),
@@ -81,6 +83,11 @@ export default () => ({
     settlementLowMid: Number(process.env.SIMULATOR_SETTLEMENT_LOW_MID ?? 0.02),
     settlementConfirmTicks: Number(process.env.SIMULATOR_SETTLEMENT_CONFIRM_TICKS ?? 3),
     postCloseCooldownMs: Number(process.env.SIMULATOR_POST_CLOSE_COOLDOWN_MS ?? 3_000),
+    simulationEnableFees: process.env.SIMULATOR_ENABLE_FEES === 'true',
+    simulationFeeRatePct: Number(process.env.SIMULATOR_FEE_RATE_PCT ?? 0.0156),
+    simulationEnableSlippage: process.env.SIMULATOR_ENABLE_SLIPPAGE === 'true',
+    simulationSlippagePct: Number(process.env.SIMULATOR_SLIPPAGE_PCT ?? 0.001),
+    maxDrawdownPct: Number(process.env.SIMULATOR_MAX_DRAWDOWN_PCT ?? 0),
   },
 });
 

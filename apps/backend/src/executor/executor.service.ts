@@ -30,6 +30,8 @@ interface TradingSignal {
   [key: string]: unknown;
 }
 
+type ExecutorOperationMode = 'SIMULADO' | 'REAL';
+
 /**
  * ExecutorService - Executa sinais de trading
  *
@@ -54,6 +56,8 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('ExecutorService');
   private unsubscribeBroadcast: (() => void) | null = null;
   private dryRunMode = false;
+  private readonly realModeUnlocked: boolean;
+  private readonly modeSwitchEnabled: boolean;
 
   constructor(
     private readonly configService: ConfigService,
@@ -65,6 +69,8 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
     private readonly dashboardGateway: DashboardGateway,
   ) {
     this.dryRunMode = this.configService.get<boolean>('executor.dryRun', false);
+    this.realModeUnlocked = this.configService.get<boolean>('executor.realModeUnlocked', false);
+    this.modeSwitchEnabled = this.configService.get<boolean>('executor.modeSwitchEnabled', true);
   }
 
   onModuleInit() {
@@ -78,6 +84,57 @@ export class ExecutorService implements OnModuleInit, OnModuleDestroy {
         );
       });
     });
+  }
+
+  getOperationMode(): {
+    mode: ExecutorOperationMode;
+    dryRun: boolean;
+    realModeUnlocked: boolean;
+    modeSwitchEnabled: boolean;
+  } {
+    return {
+      mode: this.dryRunMode ? 'SIMULADO' : 'REAL',
+      dryRun: this.dryRunMode,
+      realModeUnlocked: this.realModeUnlocked,
+      modeSwitchEnabled: this.modeSwitchEnabled,
+    };
+  }
+
+  setOperationMode(mode: ExecutorOperationMode): {
+    success: boolean;
+    message: string;
+    mode: ExecutorOperationMode;
+    dryRun: boolean;
+    realModeUnlocked: boolean;
+    modeSwitchEnabled: boolean;
+  } {
+    if (!this.modeSwitchEnabled) {
+      const current = this.getOperationMode();
+      return {
+        success: false,
+        message: 'Troca de modo desabilitada no ambiente atual.',
+        ...current,
+      };
+    }
+
+    if (mode === 'REAL' && !this.realModeUnlocked) {
+      const current = this.getOperationMode();
+      return {
+        success: false,
+        message: 'Modo REAL bloqueado por governanca. Conclua os gates pre-operacao real.',
+        ...current,
+      };
+    }
+
+    this.dryRunMode = mode !== 'REAL';
+    const next = this.getOperationMode();
+    this.logger.warn(`[MODE_SWITCH] modo operacional alterado para ${next.mode} (DRY_RUN=${next.dryRun}).`);
+
+    return {
+      success: true,
+      message: `Modo operacional alterado para ${next.mode}.`,
+      ...next,
+    };
   }
 
   onModuleDestroy() {

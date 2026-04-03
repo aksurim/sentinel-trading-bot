@@ -35,7 +35,7 @@ import { TradeSignalCard } from '@/components/dashboard/TradeSignalCard';
  * - Status: ✅ Grid integrado com 5 componentes
  */
 export default function DashboardPage() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const router = useRouter();
 
   // Redirecionar se não autenticado
@@ -58,37 +58,52 @@ export default function DashboardPage() {
 
   return (
     <div className="w-full h-full flex flex-col gap-4">
+      <div className="rounded border border-slate-700 bg-slate-900/70 px-4 py-2 text-xs text-slate-300">
+        Cockpit operacional: mercado (book/latencia/BTC), execucao (sinal/posicoes) e observabilidade (logs/sinais).
+      </div>
+
       {/* Grid 3 Colunas - Overview Principal */}
       <div className="grid grid-cols-12 gap-4 flex-1 min-h-0">
-        {/* COLUNA 1 (40%): BtcPriceChart + LatencyPanel */}
+        {/* COLUNA 1: Contexto de mercado */}
         <div className="col-span-12 lg:col-span-5 flex flex-col gap-4 min-h-0">
-          <div className="flex-[0.85] min-h-[240px] lg:min-h-[260px] xl:min-h-[280px] 2xl:min-h-[300px]">
-            <BtcPriceChart />
+          <div className="rounded border border-cyan-700/50 bg-cyan-900/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-cyan-300">
+            MERCADO
           </div>
-          <div className="flex-[1.15] min-h-[360px] lg:min-h-[400px] xl:min-h-[440px] 2xl:min-h-[480px]">
+          <div className="min-h-[180px]">
+            <MarketOrderbookCard />
+          </div>
+          <div className="flex-[1] min-h-[320px] lg:min-h-[360px] xl:min-h-[380px] 2xl:min-h-[420px]">
             <LatencyPanel />
+          </div>
+          <div className="flex-[0.75] min-h-[220px] lg:min-h-[240px] xl:min-h-[260px] 2xl:min-h-[280px]">
+            <BtcPriceChart />
           </div>
         </div>
 
-        {/* COLUNA 2 (35%): ActivePositions + SignalFeed + TradeSignalCard */}
+        {/* COLUNA 2: Operacao */}
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-4 min-h-0">
-          <div className="min-h-[180px]">
-            <MarketOrderbookCard />
+          <div className="rounded border border-lime-700/50 bg-lime-900/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-lime-300">
+            OPERACAO
           </div>
           <div className="min-h-[160px]">
             <TradeSignalCard />
           </div>
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-[260px] overflow-auto">
             <ActivePositions />
           </div>
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="flex-1 min-h-[220px] overflow-auto">
             <SignalFeed />
           </div>
         </div>
 
-        {/* COLUNA 3 (25%): LogTerminal */}
-        <div className="col-span-12 lg:col-span-3 min-h-0">
-          <LogTerminal />
+        {/* COLUNA 3: Observabilidade */}
+        <div className="col-span-12 lg:col-span-3 min-h-0 flex flex-col gap-4">
+          <div className="rounded border border-violet-700/50 bg-violet-900/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-violet-300">
+            OBSERVABILIDADE
+          </div>
+          <div className="flex-1 min-h-[320px]">
+            <LogTerminal />
+          </div>
         </div>
       </div>
     </div>

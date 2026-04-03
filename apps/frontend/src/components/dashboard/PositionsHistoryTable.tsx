@@ -20,9 +20,25 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useSession } from 'next-auth/react';
 import { useDashboardContextStore } from '@/store/dashboardContextStore';
-import { usePositionStore } from '@/store/positionStore';
 import { ChevronUp, ChevronDown, AlertCircle } from 'lucide-react';
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
+
+interface SimulatorMatchedPosition {
+  positionId: string;
+  marketId: string;
+  tokenId: string;
+  outcomeSide: 'UP' | 'DOWN';
+  buyAt: number;
+  sellAt: number;
+  entryPrice: number;
+  exitPrice: number;
+  stakeUsdc: number;
+  netPnlUsdc: number;
+  exitReason: 'TP' | 'SL' | 'TIMEOUT' | 'MANUAL';
+}
 
 type SortColumn = 'date' | 'market' | 'pnl' | 'entry' | 'exit';
 type SortDirection = 'asc' | 'desc';
@@ -36,8 +52,12 @@ interface FilterState {
 }
 
 export const PositionsHistoryTable: React.FC = () => {
-  const { closedPositions } = usePositionStore();
+  const { data: session } = useSession();
+  const backendToken = session?.backendToken;
   const selectedAccountId = useDashboardContextStore((state) => state.selectedAccountId);
+  const [matchedPositions, setMatchedPositions] = useState<SimulatorMatchedPosition[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sortColumn, setSortColumn] = useState<SortColumn>('date');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
@@ -48,12 +68,58 @@ export const PositionsHistoryTable: React.FC = () => {
   });
 
   useEffect(() => {
+    const fetchHistory = async () => {
+      if (!selectedAccountId || !backendToken) {
+        setMatchedPositions([]);
+        setHistoryError(null);
+        return;
+      }
+
+      setLoadingHistory(true);
+      try {
+        const response = await fetch(
+          `${BACKEND_URL}/simulator/${selectedAccountId}/report?limit=500`,
+          {
+            headers: {
+              Authorization: `Bearer ${backendToken}`,
+              'Content-Type': 'application/json',
+            },
+            cache: 'no-store',
+          },
+        );
+
+        if (!response.ok) {
+          setHistoryError(`Falha ao carregar historico (${response.status}).`);
+          setMatchedPositions([]);
+          return;
+        }
+
+        const payload = (await response.json()) as { matchedPositions?: SimulatorMatchedPosition[] };
+        setMatchedPositions(Array.isArray(payload.matchedPositions) ? payload.matchedPositions : []);
+        setHistoryError(null);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Falha ao carregar historico persistido.';
+        setHistoryError(message);
+        setMatchedPositions([]);
+      } finally {
+        setLoadingHistory(false);
+      }
+    };
+
+    void fetchHistory();
+    const refreshTimer = setInterval(() => {
+      void fetchHistory();
+    }, 10_000);
+
     const interval = setInterval(() => {
       setNowMs(Date.now());
     }, 60000);
 
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearInterval(interval);
+      clearInterval(refreshTimer);
+    };
+  }, [backendToken, selectedAccountId]);
 
   // Calcular data limite para filtro de período
   const getPeriodLimit = (period: PeriodFilter, now: number): number => {
@@ -73,15 +139,14 @@ export const PositionsHistoryTable: React.FC = () => {
   const filteredPositions = useMemo(() => {
     const periodLimit = getPeriodLimit(filters.period, nowMs);
 
-    return closedPositions.filter((pos) => {
-      const passesAccount = !selectedAccountId || pos.accountId === selectedAccountId;
-      const passesDate = !periodLimit || (pos.lastUpdate || 0) >= periodLimit;
-      const passesSide = filters.side === 'all' || pos.side === filters.side;
-      // const passesStrategy = filters.strategy === 'all' || pos.strategy === filters.strategy;
+    return matchedPositions.filter((pos) => {
+      const side = pos.outcomeSide === 'UP' ? 'YES' : 'NO';
+      const passesDate = !periodLimit || pos.sellAt >= periodLimit;
+      const passesSide = filters.side === 'all' || side === filters.side;
 
-      return passesAccount && passesDate && passesSide;
+      return passesDate && passesSide;
     });
-  }, [closedPositions, filters, nowMs, selectedAccountId]);
+  }, [filters, matchedPositions, nowMs]);
 
   // Ordenar posições
   const sortedPositions = useMemo(() => {
@@ -93,24 +158,24 @@ export const PositionsHistoryTable: React.FC = () => {
 
       switch (sortColumn) {
         case 'date':
-          aValue = a.lastUpdate || 0;
-          bValue = b.lastUpdate || 0;
+          aValue = a.sellAt;
+          bValue = b.sellAt;
           break;
         case 'market':
-          aValue = a.marketName;
-          bValue = b.marketName;
+          aValue = a.marketId;
+          bValue = b.marketId;
           break;
         case 'pnl':
-          aValue = a.currentPnL;
-          bValue = b.currentPnL;
+          aValue = a.netPnlUsdc;
+          bValue = b.netPnlUsdc;
           break;
         case 'entry':
           aValue = a.entryPrice;
           bValue = b.entryPrice;
           break;
         case 'exit':
-          aValue = a.currentPrice;
-          bValue = b.currentPrice;
+          aValue = a.exitPrice;
+          bValue = b.exitPrice;
           break;
         default:
           return 0;
@@ -133,11 +198,11 @@ export const PositionsHistoryTable: React.FC = () => {
   // Calcular totais
   const totals = useMemo(() => {
     const totalInvested = sortedPositions.reduce(
-      (sum, pos) => sum + (pos.positionSize || 0),
+      (sum, pos) => sum + (pos.stakeUsdc || 0),
       0
     );
-    const totalPnL = sortedPositions.reduce((sum, pos) => sum + (pos.currentPnL || 0), 0);
-    const winners = sortedPositions.filter((pos) => (pos.currentPnL || 0) > 0).length;
+    const totalPnL = sortedPositions.reduce((sum, pos) => sum + (pos.netPnlUsdc || 0), 0);
+    const winners = sortedPositions.filter((pos) => (pos.netPnlUsdc || 0) > 0).length;
     const winRate = sortedPositions.length > 0 ? (winners / sortedPositions.length) * 100 : 0;
 
     return { totalInvested, totalPnL, winRate };
@@ -170,11 +235,37 @@ export const PositionsHistoryTable: React.FC = () => {
     </button>
   );
 
+  const getExitReasonLabel = (reason: SimulatorMatchedPosition['exitReason']): string => {
+    if (reason === 'TP') return 'TP (Take Profit)';
+    if (reason === 'SL') return 'SL (Stop Loss)';
+    if (reason === 'TIMEOUT') return 'TIMEOUT';
+    return 'MANUAL';
+  };
+
+  const getExitReasonClass = (reason: SimulatorMatchedPosition['exitReason']): string => {
+    if (reason === 'TP') return 'bg-emerald-500/15 text-emerald-300';
+    if (reason === 'SL') return 'bg-rose-500/15 text-rose-300';
+    if (reason === 'TIMEOUT') return 'bg-amber-500/15 text-amber-300';
+    return 'bg-slate-500/15 text-slate-300';
+  };
+
   return (
     <div className="space-y-4">
-      <div className="rounded border border-amber-700 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
-        Histórico em transição: os dados desta tabela vêm do estado local da sessão e podem não refletir todo o histórico persistido.
+      <div className="rounded border border-emerald-700 bg-emerald-900/20 px-3 py-2 text-xs text-emerald-200">
+        Histórico persistido: dados carregados do backend (simulador/report).
       </div>
+
+      {loadingHistory ? (
+        <div className="rounded border border-slate-700 bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
+          Carregando histórico de posições...
+        </div>
+      ) : null}
+
+      {historyError ? (
+        <div className="rounded border border-amber-700 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
+          {historyError}
+        </div>
+      ) : null}
 
       {/* Filtros */}
       <div className="flex gap-4 flex-wrap">
@@ -241,35 +332,38 @@ export const PositionsHistoryTable: React.FC = () => {
             {/* Body */}
             <tbody>
               {sortedPositions.map((pos) => {
-                const sideColor = pos.side === 'YES' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-amber-500/20 text-amber-300';
-                const pnlColor = pos.currentPnL >= 0 ? 'text-green-400' : 'text-red-400';
-                const date = new Date(pos.lastUpdate || 0).toLocaleString('pt-BR');
+                const side = pos.outcomeSide === 'UP' ? 'YES' : 'NO';
+                const sideColor = side === 'YES' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-amber-500/20 text-amber-300';
+                const pnlColor = pos.netPnlUsdc >= 0 ? 'text-green-400' : 'text-red-400';
+                const date = new Date(pos.sellAt).toLocaleString('pt-BR');
 
                 return (
                   <tr
-                    key={pos.id}
+                    key={`${pos.positionId}:${pos.sellAt}`}
                     className="border-b border-slate-700 hover:bg-slate-700/50 transition-colors"
                   >
-                    <td className="px-4 py-2 text-slate-300 truncate max-w-xs">{pos.marketName}</td>
+                    <td className="px-4 py-2 text-slate-300 truncate max-w-xs">{pos.marketId}</td>
                     <td className="px-4 py-2 text-center">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${sideColor}`}>
-                        {pos.side}
+                        {side}
                       </span>
                     </td>
                     <td className="px-4 py-2 text-right font-mono text-slate-300">
                       ${pos.entryPrice.toFixed(4)}
                     </td>
                     <td className="px-4 py-2 text-right font-mono text-slate-300">
-                      ${pos.currentPrice.toFixed(4)}
+                      ${pos.exitPrice.toFixed(4)}
                     </td>
                     <td className="px-4 py-2 text-right font-mono text-slate-300">
-                      {pos.positionSize.toFixed(2)} USDC
+                      {pos.stakeUsdc.toFixed(2)} USDC
                     </td>
                     <td className={`px-4 py-2 text-right font-mono font-semibold ${pnlColor}`}>
-                      {pos.currentPnL >= 0 ? '+' : ''}${pos.currentPnL.toFixed(2)} ({pos.currentPnLPercent.toFixed(1)}%)
+                      {pos.netPnlUsdc >= 0 ? '+' : ''}${pos.netPnlUsdc.toFixed(2)}
                     </td>
                     <td className="px-4 py-2 text-center">
-                      <span className="text-xs text-slate-400">Manual</span>
+                      <span className={`rounded px-2 py-0.5 text-xs font-semibold ${getExitReasonClass(pos.exitReason)}`}>
+                        {getExitReasonLabel(pos.exitReason)}
+                      </span>
                     </td>
                     <td className="px-4 py-2 text-slate-400 text-xs">{date}</td>
                   </tr>

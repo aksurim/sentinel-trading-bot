@@ -177,13 +177,20 @@ Atualizacao operacional desta rodada:
   - ambiente: `SIMULATOR_*` em config,
   - conta: `extraConfig.simulator` no `AccountStrategy`.
 - Liquidação precoce e stop-loss com confirmação por ticks são regras ativas e ajustáveis por configuração.
+- Drawdown maximo da sessao deve usar `equity` (caixa + posicao marcada), nunca somente `balanceUsdc`.
+- Com posicao aberta, exceder drawdown nao deve pausar o bot no meio da operacao; pausa automatica so sem posicao aberta.
 - Métricas de cockpit devem distinguir sempre:
   - `total real` (contador cumulativo),
   - `exibido na tabela` (janela/limit).
+- Tela `Trade` deve separar explicitamente `SIMULADOR (DRY RUN)` de `CONTA REAL (PREFLIGHT)`.
+- Historico de sinais deve sanitizar resumo/confianca (sem `undefined`; fallback `Sem resumo`/`N/D`).
 - Telas em transição operacional:
   - `manter`: dashboard principal, trade, contas, estratégias,
   - `corrigir`: históricos e settings até backend real,
   - `ocultar temporariamente`: `exit-config` legado.
+
+Proximo passo oficial do roteiro:
+- Iniciar `B.2 Validacao de simulacao` no `NOVO_CHECK_LIST.md` (lote 50+ trades + auditoria manual de 10 trades).
 
 Regra adicional desta etapa:
 - Em caso de duvida de fonte de preco/fee/tick, consultar primeiro `docs/polymarket/INDEX.md` e guias da pasta `docs/polymarket/`.

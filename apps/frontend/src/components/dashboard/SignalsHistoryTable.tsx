@@ -19,8 +19,12 @@
 
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { useSignalStore, type SignalEvent } from '@/store/signalStore';
+import { useDashboardContextStore } from '@/store/dashboardContextStore';
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:4000';
 
 type StatusFilter = 'all' | 'NOVO' | 'EXECUTADO';
 type PeriodFilter = 'today' | '7d' | '30d' | 'all';
@@ -30,8 +34,32 @@ interface FilterState {
   period: PeriodFilter;
 }
 
+interface PersistedTradeSignal {
+  id: string;
+  accountId: string;
+  strategyId?: string;
+  side: 'BUY' | 'SELL';
+  outcomeSide: 'UP' | 'DOWN';
+  createdAt: number;
+}
+
+interface RenderSignalRow {
+  id: string;
+  accountId: string;
+  status: Exclude<StatusFilter, 'all'>;
+  createdAt: number;
+  summary: string;
+  confidence: string;
+}
+
 export const SignalsHistoryTable: React.FC = () => {
+  const { data: session } = useSession();
+  const backendToken = session?.backendToken;
+  const selectedAccountId = useDashboardContextStore((state) => state.selectedAccountId);
   const { recentSignals } = useSignalStore();
+  const [persistedSignals, setPersistedSignals] = useState<PersistedTradeSignal[]>([]);
+  const [loadingPersisted, setLoadingPersisted] = useState<boolean>(false);
+  const [persistedError, setPersistedError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>({
     status: 'all',
     period: 'all',
@@ -58,26 +86,105 @@ export const SignalsHistoryTable: React.FC = () => {
   const getSignalStatus = (signal: SignalEvent): Exclude<StatusFilter, 'all'> =>
     signal.type === 'signal:executed' ? 'EXECUTADO' : 'NOVO';
 
+  useEffect(() => {
+    const fetchPersistedSignals = async () => {
+      if (!selectedAccountId || !backendToken) {
+        setPersistedSignals([]);
+        setPersistedError(null);
+        return;
+      }
+
+      setLoadingPersisted(true);
+      try {
+        const response = await fetch(
+          `${BACKEND_URL}/simulator/${selectedAccountId}/report?limit=500`,
+          {
+            headers: {
+              Authorization: `Bearer ${backendToken}`,
+              'Content-Type': 'application/json',
+            },
+            cache: 'no-store',
+          },
+        );
+
+        if (!response.ok) {
+          setPersistedError(`Falha ao carregar sinais persistidos (${response.status}).`);
+          setPersistedSignals([]);
+          return;
+        }
+
+        const payload = (await response.json()) as { trades?: PersistedTradeSignal[] };
+        const persisted = Array.isArray(payload.trades)
+          ? payload.trades.filter((trade) => trade.side === 'BUY')
+          : [];
+
+        setPersistedSignals(persisted);
+        setPersistedError(null);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Falha ao carregar sinais persistidos.';
+        setPersistedError(message);
+        setPersistedSignals([]);
+      } finally {
+        setLoadingPersisted(false);
+      }
+    };
+
+    void fetchPersistedSignals();
+    const refreshTimer = setInterval(() => {
+      void fetchPersistedSignals();
+    }, 10_000);
+
+    return () => clearInterval(refreshTimer);
+  }, [backendToken, selectedAccountId]);
+
+  const renderedRows = useMemo<RenderSignalRow[]>(() => {
+    const fromRealtime: RenderSignalRow[] = recentSignals.map((signal) => ({
+      id: `rt:${signal.id}`,
+      accountId: signal.accountId,
+      status: getSignalStatus(signal),
+      createdAt: signal.createdAt,
+      summary: parseSignalSummary(signal.payload),
+      confidence: parseSignalConfidence(signal.payload),
+    }));
+
+    const fromPersisted: RenderSignalRow[] = persistedSignals.map((trade) => ({
+      id: `db:${trade.id}`,
+      accountId: trade.accountId,
+      status: 'EXECUTADO',
+      createdAt: trade.createdAt,
+      summary: parsePersistedSummary(trade),
+      confidence: 'N/D (sim)',
+    }));
+
+    const merged = [...fromRealtime, ...fromPersisted];
+    const dedupedById = new Map<string, RenderSignalRow>();
+    for (const row of merged) {
+      dedupedById.set(row.id, row);
+    }
+
+    return Array.from(dedupedById.values());
+  }, [persistedSignals, recentSignals]);
+
   const filteredSignals = useMemo(() => {
-    return recentSignals
+    return renderedRows
       .filter((signal) => {
         if (periodCutoffMs > 0 && signal.createdAt < periodCutoffMs) {
           return false;
         }
 
-        if (filters.status !== 'all' && getSignalStatus(signal) !== filters.status) {
+        if (filters.status !== 'all' && signal.status !== filters.status) {
           return false;
         }
 
         return true;
       })
       .sort((left, right) => right.createdAt - left.createdAt);
-  }, [filters.status, periodCutoffMs, recentSignals]);
+  }, [filters.status, periodCutoffMs, renderedRows]);
 
   const metrics = useMemo(() => {
     const total = filteredSignals.length;
-    const executed = filteredSignals.filter((signal) => signal.type === 'signal:executed').length;
-    const pending = filteredSignals.filter((signal) => signal.type === 'signal:new').length;
+    const executed = filteredSignals.filter((signal) => signal.status === 'EXECUTADO').length;
+    const pending = filteredSignals.filter((signal) => signal.status === 'NOVO').length;
     const conversion = total > 0 ? (executed / total) * 100 : 0;
 
     return {
@@ -98,31 +205,90 @@ export const SignalsHistoryTable: React.FC = () => {
       second: '2-digit',
     });
 
-  const parseSignalSummary = (payload: unknown): string => {
+  function readTextField(record: Record<string, unknown>, key: string): string | null {
+    const value = record[key];
+    if (typeof value !== 'string') {
+      return null;
+    }
+
+    const normalized = value.trim();
+    if (!normalized || normalized.toLowerCase() === 'undefined' || normalized.toLowerCase() === 'null') {
+      return null;
+    }
+
+    return normalized;
+  }
+
+  function sanitizeText(value: unknown): string | null {
+    if (typeof value !== 'string') {
+      return null;
+    }
+
+    const normalized = value.trim();
+    if (!normalized || normalized.toLowerCase() === 'undefined' || normalized.toLowerCase() === 'null') {
+      return null;
+    }
+
+    return normalized;
+  }
+
+  function parsePersistedSummary(trade: PersistedTradeSignal): string {
+    const strategy = sanitizeText(trade.strategyId) ?? 'btc5min';
+    return `${strategy} | ${trade.side} ${trade.outcomeSide}`;
+  }
+
+  function parseSignalSummary(payload: unknown): string {
     if (!payload || typeof payload !== 'object') {
       return '-';
     }
 
     const record = payload as Record<string, unknown>;
 
-    if (typeof record.strategyId === 'string') {
-      return record.strategyId;
+    const strategyId = readTextField(record, 'strategyId');
+    const side = readTextField(record, 'side');
+    const outcomeSide = readTextField(record, 'outcomeSide');
+    const direction = readTextField(record, 'direction');
+
+    if (strategyId && side && outcomeSide) {
+      return `${strategyId} | ${side} ${outcomeSide}`;
+    }
+
+    if (strategyId && direction) {
+      return `${strategyId} | ${direction}`;
+    }
+
+    if (strategyId) {
+      return strategyId;
     }
 
     if (record.signal && typeof record.signal === 'object') {
       const signalObj = record.signal as Record<string, unknown>;
-      if (typeof signalObj.strategyId === 'string') {
-        return signalObj.strategyId;
+      const nestedStrategyId = readTextField(signalObj, 'strategyId');
+      const nestedDirection = readTextField(signalObj, 'direction');
+      const nestedSide = readTextField(signalObj, 'side');
+      const nestedOutcomeSide = readTextField(signalObj, 'outcomeSide');
+
+      if (nestedStrategyId && nestedSide && nestedOutcomeSide) {
+        return `${nestedStrategyId} | ${nestedSide} ${nestedOutcomeSide}`;
       }
-      if (typeof signalObj.direction === 'string') {
-        return `Direcao: ${signalObj.direction}`;
+
+      if (nestedStrategyId && nestedDirection) {
+        return `${nestedStrategyId} | ${nestedDirection}`;
+      }
+
+      if (nestedStrategyId) {
+        return nestedStrategyId;
+      }
+
+      if (nestedDirection) {
+        return `Direcao: ${nestedDirection}`;
       }
     }
 
-    return '-';
-  };
+    return 'Sem resumo';
+  }
 
-  const parseSignalConfidence = (payload: unknown): string => {
+  function parseSignalConfidence(payload: unknown): string {
     if (!payload || typeof payload !== 'object') {
       return '-';
     }
@@ -142,14 +308,26 @@ export const SignalsHistoryTable: React.FC = () => {
       }
     }
 
-    return '-';
-  };
+    return 'N/D';
+  }
 
   return (
     <div className="space-y-6">
-      <div className="rounded border border-amber-700 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
-        Histórico em transição: esta visão usa sinais recentes em memória da sessão e não substitui auditoria persistida do backend.
+      <div className="rounded border border-emerald-700 bg-emerald-900/20 px-3 py-2 text-xs text-emerald-200">
+        Histórico consolidado: sinais em sessão + execuções persistidas do backend.
       </div>
+
+      {loadingPersisted ? (
+        <div className="rounded border border-slate-700 bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
+          Carregando sinais persistidos...
+        </div>
+      ) : null}
+
+      {persistedError ? (
+        <div className="rounded border border-amber-700 bg-amber-900/20 px-3 py-2 text-xs text-amber-200">
+          {persistedError}
+        </div>
+      ) : null}
 
       {/* Filtros */}
       <div className="flex gap-4 flex-wrap">
@@ -218,7 +396,7 @@ export const SignalsHistoryTable: React.FC = () => {
             </thead>
             <tbody>
               {filteredSignals.map((signal) => {
-                const status = getSignalStatus(signal);
+                const status = signal.status;
                 const statusClass =
                   status === 'EXECUTADO'
                     ? 'bg-green-500/15 text-green-300'
@@ -233,8 +411,8 @@ export const SignalsHistoryTable: React.FC = () => {
                         {status}
                       </span>
                     </td>
-                    <td className="px-3 py-2">{parseSignalSummary(signal.payload)}</td>
-                    <td className="px-3 py-2">{parseSignalConfidence(signal.payload)}</td>
+                    <td className="px-3 py-2">{signal.summary}</td>
+                    <td className="px-3 py-2">{signal.confidence}</td>
                   </tr>
                 );
               })}
@@ -245,7 +423,4 @@ export const SignalsHistoryTable: React.FC = () => {
     </div>
   );
 };
-
-
-
 

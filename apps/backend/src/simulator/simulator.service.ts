@@ -238,6 +238,15 @@ interface AccountRuntimeState {
 
   /** Timestamp do último fechamento de posição — controle de cooldown */
   lastCloseAtMs: number | null;
+
+  /** Saldo inicial da sessão atual (desde que o bot foi ligado). */
+  sessionStartBalanceUsdc: number | null;
+
+  /** Maior saldo acumulado desde o início da sessão atual (high-water mark). */
+  peakBalanceUsdc: number | null;
+
+  /** Evita logs repetidos após travar por drawdown. */
+  drawdownLocked: boolean;
 }
 
 interface PnlComputationInput {
@@ -277,6 +286,11 @@ interface SimulatorExecutionConfig {
   settlementLowMid: number;
   settlementConfirmTicks: number;
   postCloseCooldownMs: number;
+  simulationEnableFees: boolean;
+  simulationFeeRatePct: number;
+  simulationEnableSlippage: boolean;
+  simulationSlippagePct: number;
+  maxDrawdownPct: number;
 }
 
 interface CachedSimulatorConfig {
@@ -378,7 +392,10 @@ export class SimulatorService {
 
     if (enabled) {
       await this.addActiveAccount(accountId);
-      this.runtimeByAccount.set(accountId, this.buildCleanRuntime());
+      const runtime = this.buildCleanRuntime();
+      runtime.sessionStartBalanceUsdc = state.balanceUsdc;
+      runtime.peakBalanceUsdc = state.balanceUsdc;
+      this.runtimeByAccount.set(accountId, runtime);
       this.logger.log(`[Simulator] ativado para conta ${accountId}.`);
     } else {
       await this.removeActiveAccount(accountId);
@@ -491,7 +508,7 @@ export class SimulatorService {
       // Mercado encerrou com posição aberta — fechar imediatamente
       if (state.openPosition !== null && window.blockedReason === 'AGUARDANDO_NOVA_JANELA') {
         this.logger.warn(`[Simulator:${accountId}] Mercado encerrou com posição aberta — fechando posição órfã.`);
-        await this.closePosition(state, orderbook, 'MERCADO_ENCERRADO');
+        await this.closePosition(state, orderbook, 'MERCADO_ENCERRADO', config);
       }
       return;
     }
@@ -506,6 +523,12 @@ export class SimulatorService {
 
     const runtime = this.getOrCreateRuntime(accountId);
 
+    const effectiveBalanceUsdc = this.computeEffectiveBalanceUsdc(state, orderbook);
+    this.updateRuntimeBalanceTrackers(runtime, effectiveBalanceUsdc);
+    if (await this.enforceMaxDrawdownStop(state, orderbook, accountId, config, runtime, effectiveBalanceUsdc)) {
+      return;
+    }
+
     // ── Detectar troca de mercado ────────────────────────────────────────────
     if (runtime.lastMarketId !== null && runtime.lastMarketId !== window.marketId) {
       this.logger.log(
@@ -513,7 +536,7 @@ export class SimulatorService {
       );
       if (state.openPosition !== null) {
         this.logger.warn(`[Simulator:${accountId}] Posição do mercado anterior aberta — fechando antes da transição.`);
-        await this.closePosition(state, orderbook, 'TROCA_DE_MERCADO');
+        await this.closePosition(state, orderbook, 'TROCA_DE_MERCADO', config);
         const stateAfterClose = await this.getOrCreateState(accountId);
         this.resetRuntime(runtime, window.marketId);
         if (inEntryWindow) {
@@ -557,7 +580,7 @@ export class SimulatorService {
 
     if (runtime.settlementLockedMarketId === window.marketId) {
       if (state.openPosition !== null) {
-        await this.closePosition(state, orderbook, 'SETTLEMENT_PRECOCE');
+        await this.closePosition(state, orderbook, 'SETTLEMENT_PRECOCE', config);
       }
 
       return;
@@ -707,7 +730,7 @@ export class SimulatorService {
     }
 
     // V1: entrada por MID para consistência auditável (UP/DOWN)
-    const price = this.applySlippage(selected.midpoint, 'BUY');
+    const price = this.applySlippage(selected.midpoint, 'BUY', config);
     const desiredQty = stake / price;
     const quantity = Math.min(desiredQty, selected.askDepthTop5);
     if (!Number.isFinite(quantity) || quantity <= 0) return;
@@ -818,7 +841,7 @@ export class SimulatorService {
       this.logger.warn(
         `[Simulator:${accountId}] ⏱️ Timeout de ${config.maxPositionHoldMs / 1000}s atingido — fechando posição ${position.outcomeSide}.`,
       );
-      await this.closePosition(state, orderbook, 'TIMEOUT_PROTECAO');
+      await this.closePosition(state, orderbook, 'TIMEOUT_PROTECAO', config);
       return;
     }
 
@@ -902,7 +925,7 @@ export class SimulatorService {
       this.logger.warn(
         `[Simulator:${accountId}] ⛔ STOP-LOSS: Polymarket moveu ${alignedPolyMove.toFixed(4)} contra ${position.outcomeSide}. Fechando.`,
       );
-      await this.closePosition(state, orderbook, 'STOP_LOSS');
+      await this.closePosition(state, orderbook, 'STOP_LOSS', config);
       return;
     }
 
@@ -917,7 +940,7 @@ export class SimulatorService {
         this.logger.log(
           `[Simulator:${accountId}] 💰 SAÍDA BÔNUS: Polymarket acompanhou ${(trackingPct * 100).toFixed(1)}% do gap Binance.`,
         );
-        await this.closePosition(state, orderbook, 'SAIDA_BONUS');
+        await this.closePosition(state, orderbook, 'SAIDA_BONUS', config);
         return;
       }
 
@@ -926,7 +949,7 @@ export class SimulatorService {
         this.logger.log(
           `[Simulator:${accountId}] 🟢 SAÍDA SEGURA: Polymarket acompanhou ${(trackingPct * 100).toFixed(1)}% do gap Binance (>=${(config.saidaSafetyPct * 100).toFixed(0)}%).`,
         );
-        await this.closePosition(state, orderbook, 'SAIDA_SEGURA');
+        await this.closePosition(state, orderbook, 'SAIDA_SEGURA', config);
         return;
       }
     }
@@ -948,6 +971,7 @@ export class SimulatorService {
     state: SimulatorState,
     orderbook: OrderbookLivePayload,
     closeReason: string,
+    config: SimulatorExecutionConfig,
   ): Promise<void> {
     const position = state.openPosition;
     if (!position) return;
@@ -957,7 +981,7 @@ export class SimulatorService {
     // V1: saída por MID para consistência auditável (UP/DOWN)
     // Fallback conservador se token não encontrado no orderbook
     const rawExitPrice = liveEntry?.midpoint ?? position.entryPrice * 0.97;
-    const slippageAdjustedExitPrice = this.applySlippage(rawExitPrice, 'SELL');
+    const slippageAdjustedExitPrice = this.applySlippage(rawExitPrice, 'SELL', config);
     const safeExitPrice = Number.isFinite(slippageAdjustedExitPrice) && slippageAdjustedExitPrice > 0
       ? slippageAdjustedExitPrice
       : position.entryPrice * 0.97;
@@ -970,7 +994,7 @@ export class SimulatorService {
       stakeUsdc: proportionalStakeUsdc,
       entryPrice: position.entryPrice,
       exitPrice: safeExitPrice,
-    });
+    }, config);
     const nextBalance = Number((state.balanceUsdc + pnlComputation.exitValueUsdc - pnlComputation.feesUsdc).toFixed(6));
     const exitReason = this.mapExitReason(closeReason);
 
@@ -1048,6 +1072,9 @@ export class SimulatorService {
       settlementConfirmSide: null,
       lastMarketId: null,
       lastCloseAtMs: null,
+      sessionStartBalanceUsdc: null,
+      peakBalanceUsdc: null,
+      drawdownLocked: false,
     };
   }
 
@@ -1062,7 +1089,70 @@ export class SimulatorService {
     runtime.settlementConfirmTicks = 0;
     runtime.settlementConfirmSide = null;
     runtime.lastMarketId = newMarketId;
+    runtime.drawdownLocked = false;
     // lastCloseAtMs preservado — cooldown continua válido após troca de mercado
+  }
+
+  private updateRuntimeBalanceTrackers(runtime: AccountRuntimeState, currentBalanceUsdc: number): void {
+    if (runtime.sessionStartBalanceUsdc === null) {
+      runtime.sessionStartBalanceUsdc = currentBalanceUsdc;
+    }
+
+    if (runtime.peakBalanceUsdc === null || currentBalanceUsdc > runtime.peakBalanceUsdc) {
+      runtime.peakBalanceUsdc = currentBalanceUsdc;
+    }
+  }
+
+  private async enforceMaxDrawdownStop(
+    state: SimulatorState,
+    orderbook: OrderbookLivePayload,
+    accountId: string,
+    config: SimulatorExecutionConfig,
+    runtime: AccountRuntimeState,
+    effectiveBalanceUsdc: number,
+  ): Promise<boolean> {
+    if (!(config.maxDrawdownPct > 0) || runtime.peakBalanceUsdc === null || runtime.peakBalanceUsdc <= 0) {
+      return false;
+    }
+
+    const drawdownPct = ((runtime.peakBalanceUsdc - effectiveBalanceUsdc) / runtime.peakBalanceUsdc) * 100;
+    if (drawdownPct < config.maxDrawdownPct) {
+      runtime.drawdownLocked = false;
+      return false;
+    }
+
+    // Regra operacional: nunca pausar no meio da posição.
+    // Enquanto houver posição aberta, apenas sinaliza o risco e deixa o fluxo de saída agir.
+    if (state.openPosition !== null) {
+      if (!runtime.drawdownLocked) {
+        this.logger.warn(
+          `[Simulator:${accountId}] Drawdown em ${drawdownPct.toFixed(2)}% com posição aberta. ` +
+          `A pausa automática ficará pendente até fechar a posição.`,
+        );
+      }
+      runtime.drawdownLocked = true;
+      return false;
+    }
+
+    runtime.drawdownLocked = true;
+
+    const stateForDisable = state;
+
+    const nextState: SimulatorState = {
+      ...stateForDisable,
+      enabled: false,
+      updatedAt: Date.now(),
+    };
+
+    await this.saveState(nextState);
+    await this.removeActiveAccount(accountId);
+    this.logger.error(
+      `[Simulator:${accountId}] PERDA MAIOR QUE O PERMITIDO: drawdown ${drawdownPct.toFixed(2)}% ` +
+      `>= limite ${config.maxDrawdownPct.toFixed(2)}%. Bot pausado automaticamente. ` +
+      `(patrimonio=$${effectiveBalanceUsdc.toFixed(4)} | pico=$${runtime.peakBalanceUsdc.toFixed(4)}).`,
+    );
+
+    return true;
   }
 
   private detectEarlySettlement(
@@ -1293,19 +1383,22 @@ export class SimulatorService {
     };
   }
 
-  private applySlippage(price: number, side: 'BUY' | 'SELL'): number {
-    if (!SIMULATION_ENABLE_SLIPPAGE || !Number.isFinite(price) || price <= 0) {
+  private applySlippage(price: number, side: 'BUY' | 'SELL', config: SimulatorExecutionConfig): number {
+    if (!config.simulationEnableSlippage || !Number.isFinite(price) || price <= 0) {
       return price;
     }
 
     const multiplier = side === 'BUY'
-      ? 1 + SIMULATION_SLIPPAGE_PCT
-      : 1 - SIMULATION_SLIPPAGE_PCT;
+      ? 1 + config.simulationSlippagePct
+      : 1 - config.simulationSlippagePct;
 
     return price * multiplier;
   }
 
-  private computePnlFromContract(input: PnlComputationInput): PnlComputationResult {
+  private computePnlFromContract(
+    input: PnlComputationInput,
+    config: SimulatorExecutionConfig,
+  ): PnlComputationResult {
     const shares = input.entryPrice > 0 ? input.stakeUsdc / input.entryPrice : 0;
 
     // Contrato V1: pnl por stake em USDC sobre variacao de MID.
@@ -1313,9 +1406,9 @@ export class SimulatorService {
     const exitValueUsdc = input.stakeUsdc + grossPnlUsdc;
 
     let feesUsdc = 0;
-    if (SIMULATION_ENABLE_FEES) {
-      const entryFee = input.stakeUsdc * SIMULATION_FEE_RATE_PCT;
-      const exitFee = exitValueUsdc * SIMULATION_FEE_RATE_PCT;
+    if (config.simulationEnableFees) {
+      const entryFee = input.stakeUsdc * config.simulationFeeRatePct;
+      const exitFee = exitValueUsdc * config.simulationFeeRatePct;
       feesUsdc = entryFee + exitFee;
     }
 
@@ -1335,7 +1428,7 @@ export class SimulatorService {
       return 'TP';
     }
 
-    if (closeReason === 'STOP_LOSS') {
+    if (closeReason === 'STOP_LOSS' || closeReason === 'MAX_DRAWDOWN') {
       return 'SL';
     }
 
@@ -1411,6 +1504,23 @@ export class SimulatorService {
     }
 
     return matched;
+  }
+
+  private computeEffectiveBalanceUsdc(state: SimulatorState, orderbook: OrderbookLivePayload): number {
+    if (state.openPosition === null) {
+      return state.balanceUsdc;
+    }
+
+    const liveEntry = orderbook.entries.find((entry) => entry.tokenId === state.openPosition?.tokenId);
+    const markPrice = liveEntry?.midpoint ?? state.openPosition.entryPrice;
+    if (!Number.isFinite(markPrice) || markPrice <= 0) {
+      return state.balanceUsdc;
+    }
+
+    // Patrimônio efetivo = caixa + valor marcado da posição pelo mesmo contrato V1 do simulador.
+    const unrealizedPnlUsdc = state.openPosition.stakeUsdc * (markPrice - state.openPosition.entryPrice);
+    const markedPositionValueUsdc = Math.max(0, state.openPosition.stakeUsdc + unrealizedPnlUsdc);
+    return Number((state.balanceUsdc + markedPositionValueUsdc).toFixed(6));
   }
 
   private async saveState(state: SimulatorState): Promise<void> {
@@ -1568,12 +1678,22 @@ export class SimulatorService {
       settlementLowMid: this.getConfigNumber('simulator.settlementLowMid', SETTLEMENT_LOW_MID),
       settlementConfirmTicks: this.getConfigNumber('simulator.settlementConfirmTicks', SETTLEMENT_CONFIRM_TICKS),
       postCloseCooldownMs: this.getConfigNumber('simulator.postCloseCooldownMs', POST_CLOSE_COOLDOWN_MS),
+      simulationEnableFees: this.getConfigBoolean('simulator.simulationEnableFees', SIMULATION_ENABLE_FEES),
+      simulationFeeRatePct: this.getConfigNumber('simulator.simulationFeeRatePct', SIMULATION_FEE_RATE_PCT),
+      simulationEnableSlippage: this.getConfigBoolean('simulator.simulationEnableSlippage', SIMULATION_ENABLE_SLIPPAGE),
+      simulationSlippagePct: this.getConfigNumber('simulator.simulationSlippagePct', SIMULATION_SLIPPAGE_PCT),
+      maxDrawdownPct: this.getConfigNumber('simulator.maxDrawdownPct', 0),
     };
   }
 
   private getConfigNumber(path: string, fallback: number): number {
     const value = this.configService.get<number>(path);
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  }
+
+  private getConfigBoolean(path: string, fallback: boolean): boolean {
+    const value = this.configService.get<boolean>(path);
+    return typeof value === 'boolean' ? value : fallback;
   }
 
   private async getAccountSimulatorOverrides(
@@ -1625,6 +1745,11 @@ export class SimulatorService {
       settlementLowMid: this.toFiniteNumber(simulatorRaw.settlementLowMid) ?? undefined,
       settlementConfirmTicks: this.toFiniteNumber(simulatorRaw.settlementConfirmTicks) ?? undefined,
       postCloseCooldownMs: this.toFiniteNumber(simulatorRaw.postCloseCooldownMs) ?? undefined,
+      simulationEnableFees: this.toBoolean(simulatorRaw.simulationEnableFees) ?? undefined,
+      simulationFeeRatePct: this.toFiniteNumber(simulatorRaw.simulationFeeRatePct) ?? undefined,
+      simulationEnableSlippage: this.toBoolean(simulatorRaw.simulationEnableSlippage) ?? undefined,
+      simulationSlippagePct: this.toFiniteNumber(simulatorRaw.simulationSlippagePct) ?? undefined,
+      maxDrawdownPct: this.toFiniteNumber(simulatorRaw.maxDrawdownPct) ?? undefined,
     };
   }
 
@@ -1634,5 +1759,19 @@ export class SimulatorService {
     }
 
     return value as Record<string, unknown>;
+  }
+
+  private toBoolean(value: unknown): boolean | null {
+    if (typeof value === 'boolean') {
+      return value;
+    }
+
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === 'true') return true;
+      if (normalized === 'false') return false;
+    }
+
+    return null;
   }
 }

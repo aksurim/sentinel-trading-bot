@@ -60,6 +60,8 @@ export const validationSchema = Joi.object({
   EXIT_MIN_SECONDS_REMAINING: Joi.number().integer().min(1).optional(),
 
   DRY_RUN: Joi.boolean().default(false),
+  REAL_MODE_UNLOCKED: Joi.boolean().default(false),
+  EXECUTOR_MODE_SWITCH_ENABLED: Joi.boolean().default(true),
 
   LATENCY_LOOP_INTERVAL_MS: Joi.number().integer().min(500).default(2000),
   LATENCY_MIN_DIVERGENCE_PCT: Joi.number().positive().default(0.1),
@@ -83,5 +85,10 @@ export const validationSchema = Joi.object({
   SIMULATOR_SETTLEMENT_LOW_MID: Joi.number().min(0).max(1).default(0.02),
   SIMULATOR_SETTLEMENT_CONFIRM_TICKS: Joi.number().integer().min(1).default(3),
   SIMULATOR_POST_CLOSE_COOLDOWN_MS: Joi.number().integer().min(0).default(3000),
+  SIMULATOR_ENABLE_FEES: Joi.boolean().default(false),
+  SIMULATOR_FEE_RATE_PCT: Joi.number().min(0).max(1).default(0.0156),
+  SIMULATOR_ENABLE_SLIPPAGE: Joi.boolean().default(false),
+  SIMULATOR_SLIPPAGE_PCT: Joi.number().min(0).max(1).default(0.001),
+  SIMULATOR_MAX_DRAWDOWN_PCT: Joi.number().min(0).max(100).default(0),
 });
 

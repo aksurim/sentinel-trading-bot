@@ -573,6 +573,8 @@ Para evitar regressão por hardcode, os ajustes do simulador devem ser controlad
 Regras obrigatórias de proteção:
 - Liquidação precoce só bloqueia mercado após confirmação por ticks consecutivos.
 - Stop-loss com confirmação também deve respeitar persistência por ticks e filtro de reversão Binance.
+- Drawdown máximo da sessão deve ser calculado por patrimônio (`equity = caixa + posição marcada`), não apenas por caixa.
+- Se drawdown exceder limite com posição aberta, o bot não deve pausar no meio da operação; a pausa automática só ocorre sem posição aberta.
 
 Contrato de métricas para cockpit/StatusBar:
 - `totalTrades` = contador cumulativo real da conta (não depender de limite visual).
@@ -855,7 +857,7 @@ O backend valida o JWT do NextAuth em todas as rotas REST usando um guard NestJS
 #### Página: `/dashboard/strategies`
 - Por conta selecionada: lista de estratégias disponíveis
 - Card por estratégia: nome, descrição, status (ativo/inativo), métricas (trades, win rate, PnL)
-- Configurações editáveis inline: sliders para parâmetros de risco
+- Nesta fase, foco em ativação/inativação por conta/mercado; tuning fino centralizado em `/dashboard/settings`
 
 #### Página: `/dashboard/positions`
 - Tabela de posições abertas e histórico
@@ -866,6 +868,19 @@ O backend valida o JWT do NextAuth em todas as rotas REST usando um guard NestJS
 - Feed completo de todos os sinais gerados
 - Por sinal: estratégia, direção, confiança (barra), preço sugerido, status (executado/rejeitado)
 - Filtros por estratégia e resultado
+- Campos textuais devem sanitizar valores vazios/`undefined`; fallback explícito (`Sem resumo` / `N/D`) é obrigatório
+
+#### Página: `/dashboard/settings`
+- Centraliza o tuning operacional (simulação + modo real) em um painel único
+- `Máximo de posições abertas` deve existir no bloco principal de moldagem da estratégia
+- Não manter card duplicado de limites em somente leitura quando o valor já é configurável no mesmo fluxo
+
+#### Página: `/dashboard/trade`
+- Layout em 3 colunas: sinais | contexto de mercado | cockpit operacional
+- Cockpit deve separar explicitamente:
+  - `SIMULADOR (DRY RUN)` para saldo, equity, PnL, win rate e registros BUY/SELL
+  - `CONTA REAL (PREFLIGHT)` para prontidão BUY/SELL (saldo/allowance)
+- Exibir no cabeçalho badge inequívoca de modo (`MODO SIMULADO` vs `CAPITAL REAL`)
 
 ### Qualidade de Informação (tempo real)
 

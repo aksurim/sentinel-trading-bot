@@ -3,10 +3,19 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service';
 import { StrategyConfigService } from '../strategies/strategy-config.service';
 import { RedisService } from '../redis/redis.service';
+import { ClobService } from '../polymarket/clob.service';
 
 const MARKET_ORDERBOOK_LIVE_KEY = 'btc5m:orderbook:live';
 const SETTLEMENT_HIGH_MID = 0.99;
 const SETTLEMENT_LOW_MID = 0.01;
+const DRAWDOWN_BALANCE_CACHE_TTL_MS = 10_000;
+const DRAWDOWN_REQUIRED_AMOUNT_BASE_UNITS = '1';
+
+interface DrawdownSnapshot {
+  balanceUsdc: number;
+  peakUsdc: number;
+  fetchedAt: number;
+}
 
 /**
  * Interface mínima de TradingSignal para validação
@@ -51,6 +60,7 @@ export interface RiskValidationResult {
 @Injectable()
 export class RiskService {
   private readonly logger = new Logger('RiskService');
+  private readonly drawdownByAccount = new Map<string, DrawdownSnapshot>();
 
   private readonly fallbackMaxPositionUsdc: number;
   private readonly fallbackMaxDailyLossUsdc: number;
@@ -61,6 +71,7 @@ export class RiskService {
     private readonly prismaService: PrismaService,
     private readonly strategyConfigService: StrategyConfigService,
     private readonly redisService: RedisService,
+    private readonly clobService: ClobService,
   ) {
     this.fallbackMaxPositionUsdc = this.configService.get<number>(
       'risk.maxPositionUsdc',
@@ -126,6 +137,14 @@ export class RiskService {
           'DAILY_LOSS_EXCEEDED',
           `Daily loss de $${Math.abs(dailyLoss).toFixed(2)} excede limite de $${limits.maxDailyLossUsdc}`,
         );
+      }
+
+      if (limits.maxDrawdownPct > 0) {
+        const drawdownCheck = await this.checkMaxDrawdown(signal.accountId, limits.maxDrawdownPct);
+        if (!drawdownCheck.approved) {
+          await this.logRejection(signal, drawdownCheck.rejectCode ?? 'MAX_DRAWDOWN_EXCEEDED', drawdownCheck.reason ?? '-');
+          return drawdownCheck;
+        }
       }
 
       // Validação 4: Posições abertas < MAX_OPEN_POSITIONS
@@ -212,6 +231,7 @@ export class RiskService {
     maxPositionUsdc: number;
     maxDailyLossUsdc: number;
     maxOpenPositions: number;
+    maxDrawdownPct: number;
   }> {
     try {
       const config = await this.strategyConfigService.getEffectiveConfig(
@@ -224,14 +244,114 @@ export class RiskService {
         maxPositionUsdc: config.maxPositionUsdc,
         maxDailyLossUsdc: config.maxDailyLossUsdc,
         maxOpenPositions: config.maxOpenPositions,
+        maxDrawdownPct: this.extractMaxDrawdownPct(config.extraConfig),
       };
     } catch {
       return {
         maxPositionUsdc: this.fallbackMaxPositionUsdc,
         maxDailyLossUsdc: this.fallbackMaxDailyLossUsdc,
         maxOpenPositions: this.fallbackMaxOpenPositions,
+        maxDrawdownPct: 0,
       };
     }
+  }
+
+  private extractMaxDrawdownPct(extraConfig: Record<string, unknown>): number {
+    const simulator = this.toObject(extraConfig.simulator);
+    const risk = this.toObject(extraConfig.risk);
+
+    const simulatorValue = this.toFiniteNumber(simulator?.maxDrawdownPct);
+    if (simulatorValue !== null && simulatorValue >= 0) {
+      return simulatorValue;
+    }
+
+    const riskValue = this.toFiniteNumber(risk?.maxDrawdownPct);
+    if (riskValue !== null && riskValue >= 0) {
+      return riskValue;
+    }
+
+    return 0;
+  }
+
+  private async checkMaxDrawdown(accountId: string, maxDrawdownPct: number): Promise<RiskValidationResult> {
+    const snapshot = await this.getDrawdownSnapshot(accountId);
+    if (!snapshot || snapshot.peakUsdc <= 0) {
+      return { approved: true };
+    }
+
+    const drawdownPct = ((snapshot.peakUsdc - snapshot.balanceUsdc) / snapshot.peakUsdc) * 100;
+    if (drawdownPct < maxDrawdownPct) {
+      return { approved: true };
+    }
+
+    return this.rejectSignal(
+      'MAX_DRAWDOWN_EXCEEDED',
+      `Perda maior que o permitido: drawdown ${drawdownPct.toFixed(2)}% >= limite ${maxDrawdownPct.toFixed(2)}% (pico=$${snapshot.peakUsdc.toFixed(2)} saldo=$${snapshot.balanceUsdc.toFixed(2)}).`,
+    );
+  }
+
+  private async getDrawdownSnapshot(accountId: string): Promise<DrawdownSnapshot | null> {
+    const cached = this.drawdownByAccount.get(accountId);
+    const now = Date.now();
+    if (cached && now - cached.fetchedAt < DRAWDOWN_BALANCE_CACHE_TTL_MS) {
+      return cached;
+    }
+
+    try {
+      const readiness = await this.clobService.getTradingReadiness(accountId, {
+        side: 'BUY',
+        requiredAmount: DRAWDOWN_REQUIRED_AMOUNT_BASE_UNITS,
+      });
+
+      const balanceUsdc = this.baseUnitsToUsdc(readiness.balance);
+      const peakUsdc = cached ? Math.max(cached.peakUsdc, balanceUsdc) : balanceUsdc;
+      const snapshot: DrawdownSnapshot = {
+        balanceUsdc,
+        peakUsdc,
+        fetchedAt: now,
+      };
+
+      this.drawdownByAccount.set(accountId, snapshot);
+      return snapshot;
+    } catch (error) {
+      this.logger.warn(
+        `[RiskService] Falha ao atualizar saldo para drawdown da conta ${accountId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+
+      return cached ?? null;
+    }
+  }
+
+  private baseUnitsToUsdc(value: string | undefined): number {
+    if (!value || !/^\d+$/.test(value)) {
+      return 0;
+    }
+
+    const amount = Number(value) / 1_000_000;
+    return Number.isFinite(amount) ? amount : 0;
+  }
+
+  private toObject(value: unknown): Record<string, unknown> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null;
+    }
+
+    return value as Record<string, unknown>;
+  }
+
+  private toFiniteNumber(value: unknown): number | null {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value;
+    }
+
+    if (typeof value === 'string' && value.trim().length > 0) {
+      const parsed = Number.parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    return null;
   }
 
   private resolveMarketKey(strategyId: string): string | undefined {

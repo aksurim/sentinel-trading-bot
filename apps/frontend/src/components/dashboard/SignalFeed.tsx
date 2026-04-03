@@ -54,6 +54,70 @@ export const SignalFeed: React.FC = () => {
     }
   };
 
+  const extractSummary = (payload: unknown): string => {
+    if (!payload || typeof payload !== 'object') {
+      return 'Sem resumo';
+    }
+
+    const record = payload as Record<string, unknown>;
+    const normalizeText = (value: unknown): string | null => {
+      if (typeof value !== 'string') {
+        return null;
+      }
+
+      const normalized = value.trim();
+      if (!normalized || normalized.toLowerCase() === 'undefined' || normalized.toLowerCase() === 'null') {
+        return null;
+      }
+
+      return normalized;
+    };
+
+    const strategyId = normalizeText(record.strategyId);
+    const side = normalizeText(record.side);
+    const outcomeSide = normalizeText(record.outcomeSide);
+
+    if (strategyId && side && outcomeSide) {
+      return `${strategyId} | ${side} ${outcomeSide}`;
+    }
+
+    if (record.signal && typeof record.signal === 'object') {
+      const signal = record.signal as Record<string, unknown>;
+      const nestedStrategyId = normalizeText(signal.strategyId);
+      const direction = normalizeText(signal.direction);
+      if (nestedStrategyId && direction) {
+        return `${nestedStrategyId} | ${direction}`;
+      }
+      if (direction) {
+        return `Direcao ${direction}`;
+      }
+    }
+
+    return strategyId ?? 'Sem resumo';
+  };
+
+  const extractConfidence = (payload: unknown): string | null => {
+    if (!payload || typeof payload !== 'object') {
+      return null;
+    }
+
+    const record = payload as Record<string, unknown>;
+    const confidence = typeof record.confidence === 'number' ? record.confidence : null;
+    if (confidence !== null && Number.isFinite(confidence)) {
+      return `${(confidence * 100).toFixed(0)}%`;
+    }
+
+    if (record.signal && typeof record.signal === 'object') {
+      const signal = record.signal as Record<string, unknown>;
+      const nestedConfidence = typeof signal.confidence === 'number' ? signal.confidence : null;
+      if (nestedConfidence !== null && Number.isFinite(nestedConfidence)) {
+        return `${(nestedConfidence * 100).toFixed(0)}%`;
+      }
+    }
+
+    return null;
+  };
+
   return (
     <div className="flex flex-col h-full bg-slate-800 border border-slate-700 rounded-lg overflow-hidden">
       {/* Header */}
@@ -81,6 +145,8 @@ export const SignalFeed: React.FC = () => {
             recentSignals.map((signal) => {
               const status = getStatusBadge(signal.type);
               const timeAgo = getTimeAgo(signal.createdAt);
+              const summary = extractSummary(signal.payload);
+              const confidence = extractConfidence(signal.payload);
 
               return (
                 <div
@@ -93,7 +159,7 @@ export const SignalFeed: React.FC = () => {
                         {signal.type === 'signal:executed' ? '▲' : '⚡'}
                       </span>
                       <span className="text-slate-300 truncate text-xs">
-                        {signal.accountId?.substring(0, 8)}...
+                        {summary}
                       </span>
                     </div>
                     <span className="text-slate-500 whitespace-nowrap text-xs">
@@ -104,6 +170,9 @@ export const SignalFeed: React.FC = () => {
                     <span className={status.bgColor.includes('green') ? 'text-green-300' : 'text-amber-300'}>
                       {status.text}
                     </span>
+                    {confidence ? (
+                      <span className="text-[11px] text-cyan-300">conf {confidence}</span>
+                    ) : null}
                   </div>
                 </div>
               );

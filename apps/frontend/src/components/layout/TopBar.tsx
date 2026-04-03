@@ -42,9 +42,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [currentUtcTime, setCurrentUtcTime] = useState<string>('');
   const [realBalanceLabel, setRealBalanceLabel] = useState<string>('Saldo real: --');
   const [botGateReason, setBotGateReason] = useState<string | null>(null);
+  const [operationMode, setOperationMode] = useState<'SIMULADO' | 'REAL'>(
+    process.env.NEXT_PUBLIC_DRY_RUN !== 'false' ? 'SIMULADO' : 'REAL',
+  );
+  const [modeSwitchEnabled, setModeSwitchEnabled] = useState<boolean>(true);
+  const [realModeUnlocked, setRealModeUnlocked] = useState<boolean>(false);
+  const [modeMessage, setModeMessage] = useState<string | null>(null);
+  const [modeLoading, setModeLoading] = useState<boolean>(false);
   const botStatus = useBotStore((state) => state.botStatus);
   const entriesByTokenId = useMarketOrderbookStore((state) => state.entriesByTokenId);
-  const isDryRun = process.env.NEXT_PUBLIC_DRY_RUN !== 'false';
+  const isDryRun = operationMode !== 'REAL';
   const isConnected = botStatus === 'CONNECTED';
   const selectValue = selectedAccountId ?? (accounts[0]?.id ?? 'no-account');
   const simulator = useSimulator({
@@ -67,7 +74,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       activeOrderbookEntry.deltaPolymarket !== null,
   );
 
-  const isToggleDisabled = !selectedAccountId || simulator.loading || (!simulatorEnabled && !canEnableBot);
+  const isToggleDisabled =
+    !selectedAccountId ||
+    simulator.loading ||
+    modeLoading ||
+    operationMode === 'REAL' ||
+    (!simulatorEnabled && !canEnableBot);
+
+  const operationModeBadge = operationMode === 'REAL' ? 'CAPITAL REAL' : 'MODO SIMULADO';
 
   const formatUsdcBaseUnits = (value: string): string => {
     if (!/^\d+$/.test(value)) {
@@ -113,6 +127,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, []);
 
   useEffect(() => {
+    if (operationMode === 'REAL') {
+      setBotGateReason('Modo REAL ativo: simulador de trade desabilitado.');
+      return;
+    }
+
     if (simulatorEnabled) {
       setBotGateReason(null);
       return;
@@ -139,7 +158,46 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
 
     setBotGateReason(null);
-  }, [activeOrderbookEntry, selectedAccountId, simulatorEnabled]);
+  }, [activeOrderbookEntry, operationMode, selectedAccountId, simulatorEnabled]);
+
+  useEffect(() => {
+    const fetchMode = async () => {
+      if (!backendToken) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`${backendUrl}/executor/mode`, {
+          headers: {
+            Authorization: `Bearer ${backendToken}`,
+            'Content-Type': 'application/json',
+          },
+          cache: 'no-store',
+        });
+
+        if (!response.ok) {
+          return;
+        }
+
+        const payload = (await response.json()) as {
+          mode?: 'SIMULADO' | 'REAL';
+          modeSwitchEnabled?: boolean;
+          realModeUnlocked?: boolean;
+        };
+
+        if (payload.mode === 'REAL' || payload.mode === 'SIMULADO') {
+          setOperationMode(payload.mode);
+        }
+
+        setModeSwitchEnabled(payload.modeSwitchEnabled !== false);
+        setRealModeUnlocked(payload.realModeUnlocked === true);
+      } catch {
+        // fallback silencioso: manter modo atual local
+      }
+    };
+
+    void fetchMode();
+  }, [backendToken, backendUrl]);
 
   useEffect(() => {
     const fetchRealBalance = async () => {
@@ -182,6 +240,59 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => clearInterval(timer);
   }, [backendToken, backendUrl, selectedAccountId]);
 
+  const toggleOperationMode = async () => {
+    if (!backendToken || modeLoading || !modeSwitchEnabled) {
+      return;
+    }
+
+    const nextMode: 'SIMULADO' | 'REAL' = operationMode === 'REAL' ? 'SIMULADO' : 'REAL';
+
+    if (nextMode === 'REAL' && simulatorEnabled) {
+      const disabled = await simulator.toggleBot(false);
+      if (!disabled) {
+        setModeMessage('Nao foi possivel desligar o simulador antes de ativar o modo REAL.');
+        return;
+      }
+    }
+
+    setModeLoading(true);
+    try {
+      const response = await fetch(`${backendUrl}/executor/mode`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${backendToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ mode: nextMode }),
+      });
+
+      if (!response.ok) {
+        setModeMessage(`Falha ao alterar modo operacional (${response.status}).`);
+        return;
+      }
+
+      const payload = (await response.json()) as {
+        success?: boolean;
+        mode?: 'SIMULADO' | 'REAL';
+        message?: string;
+        realModeUnlocked?: boolean;
+        modeSwitchEnabled?: boolean;
+      };
+
+      if (payload.mode === 'REAL' || payload.mode === 'SIMULADO') {
+        setOperationMode(payload.mode);
+      }
+
+      setRealModeUnlocked(payload.realModeUnlocked === true);
+      setModeSwitchEnabled(payload.modeSwitchEnabled !== false);
+      setModeMessage(payload.message ?? null);
+    } catch {
+      setModeMessage('Falha de comunicacao ao alterar modo operacional.');
+    } finally {
+      setModeLoading(false);
+    }
+  };
+
   return (
     <header className="h-16 bg-slate-950/95 backdrop-blur border-b border-slate-700 flex items-center justify-between px-4 sticky top-0 z-40">
       {/* Lado esquerdo: Menu hamburguer (mobile) + Logo */}
@@ -207,15 +318,37 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex items-center gap-4">
         {!isDryRun && (
           <div className="rounded border border-red-500/60 bg-red-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-red-300">
-            CAPITAL REAL (ENV)
+            {operationModeBadge}
           </div>
         )}
 
         {isDryRun && (
           <div className="rounded border border-amber-500/60 bg-amber-500/15 px-2 py-1 text-[11px] font-bold tracking-wide text-amber-300">
-            MODO SIMULADO (ENV)
+            {operationModeBadge}
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={() => {
+            void toggleOperationMode();
+          }}
+          disabled={modeLoading || !modeSwitchEnabled}
+          className={`rounded border px-3 py-1 text-[11px] font-bold tracking-wide transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+            operationMode === 'REAL'
+              ? 'border-red-500/60 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+              : 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+          }`}
+          title={
+            !modeSwitchEnabled
+              ? 'Troca de modo desabilitada no ambiente atual.'
+              : !realModeUnlocked
+                ? 'Modo REAL bloqueado por governanca ate conclusao dos gates.'
+                : 'Alternar entre modo SIMULADO e REAL'
+          }
+        >
+          {modeLoading ? 'ALTERANDO...' : `MODO: ${operationMode}`}
+        </button>
 
         <div className="flex items-center gap-2">
           <button
@@ -246,6 +379,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             Reset Sim
           </button>
         </div>
+
+        {modeMessage ? (
+          <div className="hidden xl:flex rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-300">
+            {modeMessage}
+          </div>
+        ) : null}
 
         {/* Status de conexão */}
         <div className="flex items-center gap-2">

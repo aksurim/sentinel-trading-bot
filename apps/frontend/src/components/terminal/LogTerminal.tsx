@@ -92,12 +92,12 @@ export const LogTerminal: React.FC = () => {
   }, [filteredLogs, isScrollPaused]);
 
   return (
-    <div className="flex flex-col h-full bg-black border border-slate-700 rounded-lg overflow-hidden">
+    <div className="flex flex-col h-full bg-slate-950 border border-slate-700 rounded-lg overflow-hidden">
       {/* Header com Filtros e Controles */}
       <div className="bg-slate-900 border-b border-slate-700 p-3 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-slate-300">LOG TERMINAL</span>
+            <span className="text-sm font-semibold text-cyan-300">LOG TERMINAL</span>
             <FreshnessIndicator
               status={freshness.status}
               ageMs={freshness.ageMs}
@@ -106,7 +106,7 @@ export const LogTerminal: React.FC = () => {
             />
           </div>
           <div className="text-xs text-slate-500">
-            {filteredLogs.length} / {logs.length}
+            exibindo {filteredLogs.length} de {logs.length}
           </div>
         </div>
 
@@ -118,8 +118,8 @@ export const LogTerminal: React.FC = () => {
               onClick={() => setFilter(btn)}
               className={`px-2 py-1 text-xs font-mono rounded transition-colors ${
                 filter === btn
-                  ? 'bg-green-500 text-black'
-                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                  ? 'bg-cyan-500 text-slate-950'
+                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
               }`}
             >
               {btn}
@@ -163,7 +163,7 @@ export const LogTerminal: React.FC = () => {
       {/* Área de Logs (scrollável) */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto bg-black text-slate-200"
+        className="flex-1 overflow-y-auto bg-slate-950 text-slate-200"
         style={{
           fontFamily: 'var(--font-jetbrains-mono)',
         }}

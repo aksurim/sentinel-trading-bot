@@ -47,8 +47,11 @@ export default function SettingsPage() {
     <div className="w-full h-full flex flex-col gap-6 overflow-y-auto p-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-slate-100 mb-2">⚙️ CONFIGURAÇÕES GLOBAIS</h1>
-        <p className="text-slate-400">Limites de risco, modo operacional e controle do sistema</p>
+        <div className="mb-2 inline-flex rounded border border-cyan-500/50 bg-cyan-500/10 px-2 py-1 text-[11px] font-bold tracking-wide text-cyan-300">
+          TUNING CENTRAL
+        </div>
+        <h1 className="text-3xl font-bold text-slate-100 mb-2">⚙️ SETTINGS OPERACIONAL</h1>
+        <p className="text-slate-400">Modo, risco, simulacao e calibracao unificados em uma unica tela.</p>
       </div>
 
       {/* Conteúdo */}
