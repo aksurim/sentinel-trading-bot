@@ -71,9 +71,9 @@
 - [x] Consolidar `maximo de posicoes abertas` no Settings e remover card de risco duplicado em somente leitura.
 
 ### B.2 Validacao de simulacao
-- [ ] Rodar lote de 50+ trades simulados.
-- [ ] Conferir manualmente pelo menos 10 trades com calculadora.
-- [ ] Registrar resultado consolidado em `CHANGE_LOG.md`.
+- [x] Rodar lote de 50+ trades simulados.
+- [x] Conferir manualmente pelo menos 10 trades com calculadora.
+- [x] Registrar resultado consolidado em `CHANGE_LOG.md`.
 
 ### B.3 Evolucao planejada (V2)
 - [ ] Definir contrato V2 com fee dinamico + slippage.

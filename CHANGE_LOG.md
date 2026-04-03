@@ -3,6 +3,36 @@
 > Memoria viva de erros, melhorias e refatoracoes.
 > Regra do projeto: adicionar novos registros no topo, sem apagar historico.
 
+## [2026-04-03] — B.2 concluida: lote 50+ trades simulados + auditoria de 10 trades
+
+**Tipo:** Validacao de Simulacao (Pilar 2)
+
+**Escopo executado:**
+- Lote tecnico executado via script dedicado `apps/backend/scripts/verify-simulator-b2-batch.ts`.
+- Simulacao gerou `120` trades totais (`60 BUY` + `60 SELL`), superando o minimo de 50+ trades da etapa.
+- Auditoria manual assistida de `10` trades SELL com contrato V1:
+  - `pnl = stake * (exitMid - entryMid)`
+  - `retorno = stake + pnl`
+  - Resultado: `10/10` checks aprovados.
+
+**Evidencias (saida do verificador):**
+- `b2_total_trades=120`
+- `b2_sell_trades=60`
+- `b2_audit_10_trades_ok=10/10`
+- `b2_win_rate_pct=64.58`
+- `b2_net_pnl_usdc=3.3600`
+
+**Ajuste tecnico necessario durante a validacao:**
+- Script legado `verify-simulator-trade-register.ts` foi ajustado para o construtor atual do `SimulatorService` (injecao de `ConfigService` e `PrismaService` mockados).
+
+**Arquivos alterados:**
+- `apps/backend/scripts/verify-simulator-trade-register.ts`
+- `apps/backend/scripts/verify-simulator-b2-batch.ts`
+- `NOVO_CHECK_LIST.md`
+
+**Resultado da etapa:**
+- `B.2` marcado como concluido no checklist oficial.
+
 ## [2026-04-03] — Consolidacao documental de producao pre-B.2
 
 **Tipo:** Documentacao / Governanca
